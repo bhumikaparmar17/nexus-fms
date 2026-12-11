@@ -5,6 +5,7 @@ import {
   Camera,
   ShieldCheck,
   Calendar,
+  CalendarDays,
   Settings,
   Wrench,
   CheckCircle2,
@@ -29,6 +30,7 @@ export const maintenanceAdminNavItems = [
   { to: '/admin/booking-links', label: 'Booking Links', icon: LinkIcon },
   { to: '/admin/quote-requests', label: 'Quote Photo Requests', icon: Camera },
   { to: '/admin/staff', label: 'Staff', icon: ShieldCheck },
+  { to: '/admin/leave', label: 'Annual Leave', icon: CalendarDays },
   { to: '/admin/kpi-dashboard', label: 'KPI Dashboard', icon: Star },
   { to: '/admin/inventory', label: 'Warehouse Inventory', icon: Boxes },
   { to: '/admin/parts-orders', label: 'Parts Ordering', icon: Package },
@@ -40,6 +42,7 @@ export const maintenanceStaffNavItems = [
   { to: '/maintenance/my-tasks', label: 'My Work Orders', icon: Wrench },
   { to: '/maintenance/calendar', label: 'Shift Calendar', icon: Calendar },
   { to: '/maintenance/history', label: 'Completed History', icon: CheckCircle2 },
+  { to: '/maintenance/leave', label: 'Annual Leave', icon: CalendarDays },
   { to: '/maintenance/profile', label: 'My Profile', icon: User },
 ];
 
@@ -53,6 +56,7 @@ export const officeTeamNavItems = [
   { to: '/office/booking-links', label: 'Booking Links', icon: LinkIcon },
   { to: '/office/quote-requests', label: 'Quote Photo Requests', icon: Camera },
   { to: '/office/staff', label: 'Staff', icon: ShieldCheck },
+  { to: '/office/leave', label: 'Annual Leave', icon: CalendarDays },
   { to: '/office/kpi-dashboard', label: 'KPI Dashboard', icon: Star },
   { to: '/office/inventory', label: 'Warehouse Inventory', icon: Boxes },
   { to: '/office/parts-orders', label: 'Parts Ordering', icon: Package },
