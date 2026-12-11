@@ -150,15 +150,22 @@ app.listen(PORT, async () => {
   const { runAutoMigrations } = require('./config/autoMigrate');
   await runAutoMigrations();
   
-  // Initialize Background Schedulers
-  const { initScheduler } = require('./scheduler/photoReminderJob');
-  const { initBookingScheduler } = require('./scheduler/bookingReminderJob');
-  const { initTenantNoReplyScheduler } = require('./scheduler/tenantNoReplyEscalationJob');
-  initScheduler();
-  initBookingScheduler();
-  initTenantNoReplyScheduler();
-  const { initContractorPhotoReminderScheduler } = require('./scheduler/contractorPhotoReminderJob');
-  initContractorPhotoReminderScheduler();
-  const { initInvoiceReminderScheduler } = require('./scheduler/invoiceReminderJob');
-  initInvoiceReminderScheduler();
+  // Initialize Background Schedulers (guarded by config/runtimeSafety.js)
+  const { shouldStartSchedulers } = require('./config/runtimeSafety');
+  const schedulerCheck = shouldStartSchedulers(process.env);
+  if (schedulerCheck.allowed) {
+    console.log(`⏰ [Schedulers] Initializing all 5 background schedulers (${schedulerCheck.reason})`);
+    const { initScheduler } = require('./scheduler/photoReminderJob');
+    const { initBookingScheduler } = require('./scheduler/bookingReminderJob');
+    const { initTenantNoReplyScheduler } = require('./scheduler/tenantNoReplyEscalationJob');
+    initScheduler();
+    initBookingScheduler();
+    initTenantNoReplyScheduler();
+    const { initContractorPhotoReminderScheduler } = require('./scheduler/contractorPhotoReminderJob');
+    initContractorPhotoReminderScheduler();
+    const { initInvoiceReminderScheduler } = require('./scheduler/invoiceReminderJob');
+    initInvoiceReminderScheduler();
+  } else {
+    console.warn(`🛡️ [Safety Guard] Background schedulers NOT started: ${schedulerCheck.reason}`);
+  }
 });
