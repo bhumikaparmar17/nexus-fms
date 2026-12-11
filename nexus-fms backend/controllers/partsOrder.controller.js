@@ -96,11 +96,34 @@ const createPartsOrder = async (req, res, next) => {
       });
     }
 
-    const [jobRows] = await pool.query('SELECT id FROM work_orders WHERE id = ?', [woId]);
+    const [jobRows] = await pool.query(
+      'SELECT id, job_number, title, property_address, pipeline_stage FROM work_orders WHERE id = ?',
+      [woId]
+    );
     if (jobRows.length === 0) {
       return res.status(404).json({
         success: false,
         message: `Work order not found with ID ${woId}`,
+      });
+    }
+
+    // Duplicate Order Prevention: Block creating another active 'Item Ordered' entry
+    // for the same work order & same item name (case-insensitive).
+    const [duplicateRows] = await pool.query(
+      `SELECT id, item_name, date_ordered, status
+       FROM parts_orders
+       WHERE work_order_id = ?
+         AND LOWER(TRIM(item_name)) = LOWER(?)
+         AND status = 'Item Ordered'
+       LIMIT 1`,
+      [woId, cleanItem]
+    );
+    if (duplicateRows.length > 0) {
+      return res.status(409).json({
+        success: false,
+        duplicate: true,
+        existingOrderId: duplicateRows[0].id,
+        message: `Duplicate Order Prevented: "${cleanItem}" is already marked as Item Ordered for Job #${jobRows[0].job_number || woId}.`,
       });
     }
 
@@ -112,10 +135,25 @@ const createPartsOrder = async (req, res, next) => {
 
     await syncWorkOrderPartStatus(woId);
 
+    const job = jobRows[0];
     res.status(201).json({
       success: true,
       message: 'Parts order created and job highlighted as Item Ordered.',
-      data: { id: result.insertId },
+      data: {
+        id: result.insertId,
+        workOrderId: woId,
+        jobNumber: job.job_number || `JOB-${woId}`,
+        jobTitle: job.title || '',
+        propertyAddress: job.property_address || '',
+        pipelineStage: job.pipeline_stage || '',
+        itemName: cleanItem,
+        dateOrdered: cleanDateOrdered,
+        expectedDeliveryDate: cleanExpectedDate,
+        price: numericPrice,
+        status: 'Item Ordered',
+        orderedByName: req.user?.full_name || req.user?.name || null,
+        createdAt: new Date().toISOString(),
+      },
     });
   } catch (err) {
     next(err);

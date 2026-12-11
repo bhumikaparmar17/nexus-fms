@@ -77,6 +77,7 @@ const aiRoutes = require('./routes/ai.routes');
 const mapsRoutes = require('./routes/maps.routes');
 const workOrderTemplateRoutes = require('./routes/workOrderTemplate.routes');
 const partsOrderRoutes = require('./routes/partsOrder.routes');
+const leaveRoutes = require('./routes/leave.routes');
 
 // Health Check Endpoint (Phase 1)
 app.get('/api/v1/health', async (req, res) => {
@@ -109,6 +110,7 @@ app.use('/api/v1/ai', aiRoutes);
 app.use('/api/v1/maps', mapsRoutes);
 app.use('/api/v1/work-order-templates', workOrderTemplateRoutes);
 app.use('/api/v1/parts-orders', partsOrderRoutes);
+app.use('/api/v1/leave', leaveRoutes);
 
 // Global 404 Route Handler
 app.use((req, res, next) => {

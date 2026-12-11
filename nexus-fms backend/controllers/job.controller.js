@@ -16,6 +16,9 @@ const {
   tasksToDescription,
   normalizeContactPhones,
   parseJsonArray,
+  parseStaffNotesHistory,
+  appendStaffNoteEntry,
+  staffNotesHistoryToPlainText,
 } = require('../utils/workOrderExtras');
 
 
@@ -198,7 +201,8 @@ const formatJobRow = (r, role) => {
     tenantContactedAt: r.tenant_contacted_at || null,
     pmNoReplyEscalatedAt: r.pm_no_reply_escalated_at || null,
     managerAckEmailSentAt: r.manager_ack_email_sent_at || null,
-    staffNotes: r.staff_notes || '',
+    staffNotesHistory: parseStaffNotesHistory(r.staff_notes),
+    staffNotes: staffNotesHistoryToPlainText(parseStaffNotesHistory(r.staff_notes)),
     partOrderStatus: r.part_order_status || null,
     partOrderItem: r.part_order_item || '',
   };
@@ -981,12 +985,13 @@ const updateJobStatus = async (req, res, next) => {
       manager_approval_status, managerApprovalStatus,
       manager_approval_notes, managerApprovalNotes,
       staff_notes, staffNotes,
+      append_staff_note, appendStaffNote,
       part_order_status, partOrderStatus,
       part_order_item, partOrderItem,
     } = req.body;
 
     const [existing] = await pool.query(
-      'SELECT id, job_number, title, description, property_address, pipeline_stage, assigned_staff_id, assigned_staff_ids, scheduled_date, scheduled_time_slot, resident_name, contact_phone, contact_email, priority FROM work_orders WHERE id = ?',
+      'SELECT id, job_number, title, description, property_address, pipeline_stage, assigned_staff_id, assigned_staff_ids, scheduled_date, scheduled_time_slot, resident_name, contact_phone, contact_email, priority, staff_notes FROM work_orders WHERE id = ?',
       [id]
     );
     if (existing.length === 0) {
@@ -1151,10 +1156,42 @@ const updateJobStatus = async (req, res, next) => {
       updates.push('priority = ?');
       values.push(priority);
     }
+    const appendNoteRaw = append_staff_note !== undefined ? append_staff_note : appendStaffNote;
+    const appendNoteText = typeof appendNoteRaw === 'string' ? appendNoteRaw.trim() : '';
     const staffNotesVal = staff_notes !== undefined ? staff_notes : staffNotes;
-    if (staffNotesVal !== undefined) {
+
+    if (appendNoteText) {
+      let authorName = req.user?.full_name || req.user?.name || '';
+      if (!authorName && req.user?.id) {
+        const [uRows] = await pool.query('SELECT full_name, email FROM users WHERE id = ? LIMIT 1', [req.user.id]).catch(() => [[]]);
+        authorName = uRows[0]?.full_name || uRows[0]?.email || 'Staff';
+      }
+      const { serialized } = appendStaffNoteEntry(existing[0].staff_notes, appendNoteText, {
+        id: req.user?.id || null,
+        full_name: authorName || 'Staff',
+        role: req.user?.role || null,
+      });
       updates.push('staff_notes = ?');
-      values.push(staffNotesVal);
+      values.push(serialized);
+    } else if (staffNotesVal !== undefined) {
+      // Backward-compatible non-destructive guard: never overwrite existing append-only history
+      const cleanIncoming = typeof staffNotesVal === 'string' ? staffNotesVal.trim() : '';
+      const existingHistory = parseStaffNotesHistory(existing[0].staff_notes);
+      const existingPlain = staffNotesHistoryToPlainText(existingHistory);
+      if (cleanIncoming && cleanIncoming !== existingPlain) {
+        let authorName = req.user?.full_name || req.user?.name || '';
+        if (!authorName && req.user?.id) {
+          const [uRows] = await pool.query('SELECT full_name, email FROM users WHERE id = ? LIMIT 1', [req.user.id]).catch(() => [[]]);
+          authorName = uRows[0]?.full_name || uRows[0]?.email || 'Staff';
+        }
+        const { serialized } = appendStaffNoteEntry(existing[0].staff_notes, cleanIncoming, {
+          id: req.user?.id || null,
+          full_name: authorName || 'Staff',
+          role: req.user?.role || null,
+        });
+        updates.push('staff_notes = ?');
+        values.push(serialized);
+      }
     }
     const partStatusVal = part_order_status !== undefined ? part_order_status : partOrderStatus;
     if (partStatusVal !== undefined) {
