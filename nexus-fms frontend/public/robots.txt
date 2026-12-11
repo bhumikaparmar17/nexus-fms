@@ -1,0 +1,10 @@
+# robots.txt for Nexus Facilities Management Services (Nexus FMS)
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /maintenance
+Disallow: /office
+Disallow: /api/
+
+# Sitemap location
+Sitemap: https://www.nexusfms.com/sitemap.xml

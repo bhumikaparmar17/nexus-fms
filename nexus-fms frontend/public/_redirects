@@ -1,0 +1,5 @@
+# Canonical domain redirect (non-www to www)
+https://nexusfms.com/*  https://www.nexusfms.com/:splat  301!
+
+# SPA Routing Fallback
+/*    /index.html   200
