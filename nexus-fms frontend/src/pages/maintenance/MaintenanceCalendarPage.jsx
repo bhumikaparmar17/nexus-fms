@@ -1230,12 +1230,16 @@ export default function MaintenanceCalendarPage() {
           <div className="flex items-center gap-3 flex-wrap text-xs">
             <span className="text-slate-400 font-bold">Legend:</span>
             <div className="flex items-center gap-1.5 text-emerald-800 font-bold">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              <span>Scheduled Work Order</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 ring-2 ring-emerald-200" />
+              <span>Completed</span>
             </div>
-            <div className="flex items-center gap-1.5 text-red-700 font-bold">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-red-200" />
-              <span>Completed Job (Red)</span>
+            <div className="flex items-center gap-1.5 text-blue-800 font-bold">
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-blue-200" />
+              <span>Invoiced</span>
+            </div>
+            <div className="flex items-center gap-1.5 text-slate-600 font-bold">
+              <span className="w-2.5 h-2.5 rounded-full bg-white border border-slate-400" />
+              <span>Awaiting Report</span>
             </div>
             <div className="flex items-center gap-1.5 text-red-700 font-bold">
               <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
