@@ -249,7 +249,8 @@ const formatJobRow = (r, role) => {
 // @access  Private (JWT Required)
 const getJobs = async (req, res, next) => {
   try {
-    const { section, search, staffId, sortBy, sortOrder } = req.query;
+    const { section, search, staffId, sortBy, sortOrder, includeMedia } = req.query;
+    const shouldIncludeFullMedia = String(includeMedia || '').toLowerCase() === 'true';
 
     let sql = `
       SELECT 
@@ -259,7 +260,12 @@ const getJobs = async (req, res, next) => {
         b.booked_date,
         b.booked_time_slot,
         b.booked_at,
-        (SELECT SUM(total_cost) FROM job_material_costs jmc WHERE jmc.work_order_id = w.id) AS total_material_cost,
+        COALESCE(jmc.total_material_cost, 0) AS total_material_cost,
+        ${shouldIncludeFullMedia ? '' : `
+        COALESCE(scm_agg.cnt, 0) AS agg_completion_photos_count,
+        COALESCE(cmu_agg.cnt, 0) AS agg_customer_photos_count,
+        sjc_agg.latest_completed_at AS agg_latest_completed_at,
+        `}
         r.full_name as live_resident_name,
         r.phone as live_contact_phone,
         r.additional_phones as live_additional_phones,
@@ -270,6 +276,28 @@ const getJobs = async (req, res, next) => {
         b.status as booking_status,
         u_cancel.full_name as canceller_name
       FROM work_orders w
+      LEFT JOIN (
+        SELECT work_order_id, SUM(total_cost) AS total_material_cost
+        FROM job_material_costs
+        GROUP BY work_order_id
+      ) jmc ON jmc.work_order_id = w.id
+      ${shouldIncludeFullMedia ? '' : `
+      LEFT JOIN (
+        SELECT work_order_id, COUNT(*) AS cnt
+        FROM staff_completion_media
+        GROUP BY work_order_id
+      ) scm_agg ON scm_agg.work_order_id = w.id
+      LEFT JOIN (
+        SELECT work_order_id, COUNT(*) AS cnt
+        FROM customer_media_uploads
+        GROUP BY work_order_id
+      ) cmu_agg ON cmu_agg.work_order_id = w.id
+      LEFT JOIN (
+        SELECT work_order_id, MAX(COALESCE(completed_at, created_at)) AS latest_completed_at
+        FROM staff_job_completions
+        GROUP BY work_order_id
+      ) sjc_agg ON sjc_agg.work_order_id = w.id
+      `}
       LEFT JOIN residents r ON w.resident_id = r.id
       LEFT JOIN staff_profiles sp ON w.assigned_staff_id = sp.id
       LEFT JOIN users u ON sp.user_id = u.id
@@ -332,7 +360,8 @@ const getJobs = async (req, res, next) => {
     let mediaByJob = {};
     let reportsByJob = {};
     let customerMediaByJob = {};
-    if (jobIds.length > 0) {
+
+    if (shouldIncludeFullMedia && jobIds.length > 0) {
       try {
         const [[mediaRows], [reportRows], [customerMediaRows]] = await Promise.all([
           pool.query(
@@ -416,13 +445,24 @@ const getJobs = async (req, res, next) => {
 
     const jobs = rows.map(r => {
       const formatted = formatJobRow(r, req.user ? req.user.role : null);
-      const jobReports = reportsByJob[r.id] || [];
-      formatted.completionPhotos = mediaByJob[r.id] || [];
-      formatted.completionPhotosCount = (mediaByJob[r.id] || []).length;
-      formatted.completionReport = jobReports[0] || null;
-      formatted.completionReports = jobReports;
-      formatted.customerPhotos = customerMediaByJob[r.id] || [];
-      formatted.customerPhotosCount = (customerMediaByJob[r.id] || []).length;
+      if (shouldIncludeFullMedia) {
+        const jobReports = reportsByJob[r.id] || [];
+        formatted.completionPhotos = mediaByJob[r.id] || [];
+        formatted.completionPhotosCount = (mediaByJob[r.id] || []).length;
+        formatted.completionReport = jobReports[0] || null;
+        formatted.completionReports = jobReports;
+        formatted.customerPhotos = customerMediaByJob[r.id] || [];
+        formatted.customerPhotosCount = (customerMediaByJob[r.id] || []).length;
+      } else {
+        formatted.completionPhotos = [];
+        formatted.completionPhotosCount = Number(r.agg_completion_photos_count || 0);
+        formatted.completionReport = r.agg_latest_completed_at
+          ? { completedAt: r.agg_latest_completed_at, completionStatus: 'COMPLETED' }
+          : null;
+        formatted.completionReports = [];
+        formatted.customerPhotos = [];
+        formatted.customerPhotosCount = Number(r.agg_customer_photos_count || 0);
+      }
       return formatted;
     });
 

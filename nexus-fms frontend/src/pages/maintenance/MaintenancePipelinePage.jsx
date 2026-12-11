@@ -445,17 +445,26 @@ export default function MaintenancePipelinePage() {
         })
         .catch(() => { });
 
-      // Fetch job details including tenant communication/SMS proof logs
+      // Fetch full job details including customer/completion photos, staff notes history & tenant communication/SMS logs
       jobService.getJobById(selectedJob.id)
         .then(res => {
           const jData = res?.data || res;
-          if (jData && jData.communicationLogs) {
+          if (jData) {
             setSelectedJob(prev => {
               if (prev && prev.id === selectedJob.id) {
                 return {
                   ...prev,
-                  communicationLogs: jData.communicationLogs,
-                  communicationLogsCount: jData.communicationLogsCount || jData.communicationLogs.length
+                  customerPhotos: Array.isArray(jData.customerPhotos) ? jData.customerPhotos : (prev.customerPhotos || []),
+                  customerPhotosCount: jData.customerPhotosCount ?? jData.customerPhotos?.length ?? prev.customerPhotosCount ?? 0,
+                  completionPhotos: (Array.isArray(jData.completionPhotos) && jData.completionPhotos.length > 0)
+                    ? jData.completionPhotos
+                    : (prev.completionPhotos || []),
+                  completionPhotosCount: jData.completionPhotosCount ?? prev.completionPhotosCount ?? 0,
+                  staffNotesHistory: Array.isArray(jData.staffNotesHistory) ? jData.staffNotesHistory : prev.staffNotesHistory,
+                  ...(jData.communicationLogs ? {
+                    communicationLogs: jData.communicationLogs,
+                    communicationLogsCount: jData.communicationLogsCount || jData.communicationLogs.length,
+                  } : {}),
                 };
               }
               return prev;
