@@ -166,6 +166,7 @@ const getCalendar = async (req, res, next) => {
         FROM users u
         LEFT JOIN staff_profiles sp ON u.id = sp.user_id
         WHERE u.role = 'MAINTENANCE_STAFF'
+          AND (u.is_active = 1 OR u.is_active IS NULL)
         ORDER BY sp.created_at ASC
       `),
       pool.query(sql, queryParams)

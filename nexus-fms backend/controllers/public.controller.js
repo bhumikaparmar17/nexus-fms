@@ -763,6 +763,21 @@ const submitPublicBooking = async (req, res, next) => {
       [workOrderId]
     );
 
+    // Log initial resident booking in appointment_history (non-blocking)
+    try {
+      await connection.query(
+        `INSERT INTO appointment_history (
+          work_order_id, action_type, new_date, new_time, performed_by_role, reason, notes
+        ) VALUES (?, 'BOOKING', ?, ?, 'TENANT', 'Appointment Booked by Resident', ?)`,
+        [
+          workOrderId,
+          dateVal,
+          canonicalSlot,
+          'Resident confirmed appointment slot via public booking link.',
+        ]
+      );
+    } catch (ahBookErr) {}
+
     // Commit DB changes before triggering external HTTP webhooks/notifications
     await connection.commit();
     for (const key of acquiredLockKeys) {

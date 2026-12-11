@@ -31,6 +31,7 @@ import {
   formatDurationOption,
   recomputeSlotEndFromDuration,
 } from '../../utils/durationSlot';
+import { compareByDateField } from '../../utils/dateSort';
 
 const SECTIONS = [
   { id: 'Quotes', label: 'Quotes', icon: FileText, color: 'text-cyan-400', border: 'border-cyan-500/30', bg: 'bg-cyan-500/10' },
@@ -988,28 +989,21 @@ export default function MaintenancePipelinePage() {
     if (!rawOrder) return list;
     const order = rawOrder === 'oldest' ? 'uploaded-oldest' : (rawOrder === 'newest' ? 'uploaded-newest' : rawOrder);
 
-    const getBookingTime = (job) => {
-      if (!job.scheduledDate) return null;
-      const timePart = (job.scheduledTimeSlot || '00:00').split('-')[0].trim();
-      const dt = new Date(`${job.scheduledDate}T${timePart.length === 5 ? timePart : '00:00'}:00`);
-      return Number.isNaN(dt.getTime()) ? new Date(job.scheduledDate).getTime() : dt.getTime();
-    };
-
     return [...list].sort((a, b) => {
       if (order === 'booking-oldest' || order === 'booking-newest') {
-        const bA = getBookingTime(a);
-        const bB = getBookingTime(b);
-        if (bA === null && bB === null) return Number(a.id || 0) - Number(b.id || 0);
-        if (bA === null) return 1; // Unscheduled jobs at bottom
-        if (bB === null) return -1;
-        const diff = bA !== bB ? bA - bB : Number(a.id || 0) - Number(b.id || 0);
-        return order === 'booking-oldest' ? diff : -diff;
+        // Strictly use original appointment booking date (booking_requests.booked_date),
+        // never mutable rescheduled scheduledDate. NULLs always sort last.
+        return compareByDateField(a, b, {
+          getDate: (job) => job.bookedDate || null,
+          getTimeSlot: (job) => job.bookedTimeSlot || null,
+          direction: order === 'booking-oldest' ? 'asc' : 'desc',
+        });
       }
 
-      const timeA = (a.createdAtRaw || a.createdAt) ? new Date(a.createdAtRaw || a.createdAt).getTime() : 0;
-      const timeB = (b.createdAtRaw || b.createdAt) ? new Date(b.createdAtRaw || b.createdAt).getTime() : 0;
-      const diff = timeA !== timeB ? timeA - timeB : Number(a.id || 0) - Number(b.id || 0);
-      return order === 'uploaded-oldest' ? diff : -diff;
+      return compareByDateField(a, b, {
+        getDate: (job) => job.createdAtRaw || job.createdAt || null,
+        direction: order === 'uploaded-oldest' ? 'asc' : 'desc',
+      });
     });
   };
 

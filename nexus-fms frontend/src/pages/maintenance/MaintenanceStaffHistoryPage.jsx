@@ -5,11 +5,15 @@ import {
   Pencil, X, Loader2, Upload, Plus, Trash2, Camera, AlertCircle
 } from 'lucide-react';
 import { staffPortalService } from '../../services/staffPortalService';
+import { jobService } from '../../services/jobService';
+import { useAuth } from '../../hooks/useAuth';
 import { staggerContainer, staggerItem } from '../../utils/motionVariants';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
+import JobHistoryTimeline from '../../components/maintenance/JobHistoryTimeline';
 import { resolveMediaUrl as getMediaUrl } from '../../utils/mediaResolver';
 
 export default function MaintenanceStaffHistoryPage() {
+  const { user } = useAuth();
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -17,6 +21,9 @@ export default function MaintenanceStaffHistoryPage() {
   // Edit modal state
   const [editJob, setEditJob] = useState(null);
   const [editReport, setEditReport] = useState('');
+  const [editTargetCompletionId, setEditTargetCompletionId] = useState(null);
+  const [editJobTimeline, setEditJobTimeline] = useState([]);
+  const [failedPhotos, setFailedPhotos] = useState({});
   const [editMaterials, setEditMaterials] = useState([]);
   const [editBeforePhotos, setEditBeforePhotos] = useState([]);
   const [editAfterPhotos, setEditAfterPhotos] = useState([]);
@@ -60,23 +67,39 @@ export default function MaintenanceStaffHistoryPage() {
   const openEdit = async (job) => {
     setEditJob(job);
     setEditReport('');
+    setEditTargetCompletionId(null);
+    setEditJobTimeline([]);
     setEditMaterials([]);
     setEditBeforePhotos([]);
     setEditAfterPhotos([]);
     setEditReceipts([]);
     setExistingPhotos([]);
 
-    // Pre-populate with existing completion evidence
+    // Pre-populate with existing completion evidence + full visit/reschedule timeline
     try {
-      const [evidenceRes, invRes] = await Promise.all([
+      const [evidenceRes, invRes, histRes] = await Promise.all([
         staffPortalService.getCompletionEvidence(job.id).catch(() => null),
         staffPortalService.getInventoryItems().catch(() => null),
+        jobService.getJobHistory(job.id).catch(() => null),
       ]);
+
+      const timeline = histRes?.timeline || histRes?.data?.timeline || [];
+      setEditJobTimeline(timeline);
 
       if (evidenceRes?.data) {
         const ev = evidenceRes.data;
-        if (ev.report?.workReportSummary) {
-          setEditReport(ev.report.workReportSummary);
+        const allReports = Array.isArray(ev.reports) ? ev.reports : (ev.report ? [ev.report] : []);
+        // Pick THIS technician's own report when editing so another technician's report is never overwritten
+        const myName = (user?.name || '').toLowerCase().trim();
+        const ownReport = myName
+          ? allReports.find(r => (r.staffName || '').toLowerCase().trim() === myName)
+          : null;
+        const targetRep = ownReport || ev.report || allReports[0] || null;
+        if (targetRep?.completionId || targetRep?.id) {
+          setEditTargetCompletionId(targetRep.completionId || targetRep.id);
+        }
+        if (targetRep?.workReportSummary) {
+          setEditReport(targetRep.workReportSummary);
         }
         if (Array.isArray(ev.photos)) {
           setExistingPhotos(ev.photos);
@@ -116,6 +139,7 @@ export default function MaintenanceStaffHistoryPage() {
     setSubmitting(true);
     try {
       const formData = new FormData();
+      if (editTargetCompletionId) formData.append('completionId', String(editTargetCompletionId));
       if (editReport.trim()) formData.append('completion_report', editReport.trim());
       if (editMaterials.length > 0) formData.append('materials', JSON.stringify(editMaterials));
       editBeforePhotos.forEach(f => formData.append('beforePhotos', f));
@@ -231,8 +255,77 @@ export default function MaintenanceStaffHistoryPage() {
                 </div>
               )}
 
-              {/* Technician Completion Report ("Maine yeh kaam kiya") */}
-              {(job.workReportSummary || job.completionReport?.workReportSummary) && (
+              {/* All Historical Technician Visit Reports & Photos */}
+              {Array.isArray(job.completionReports) && job.completionReports.length > 0 ? (
+                <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-2.5 shadow-2xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
+                      <CheckCircle2 size={13} className="text-emerald-700" />
+                      Visit Reports ({job.completionReports.length})
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {job.completionReports.map((rep, rIdx) => (
+                      <div key={`hist-rep-${rep.id || rIdx}`} className="bg-white p-2.5 rounded-lg border border-emerald-100 space-y-2">
+                        <div className="flex items-center justify-between flex-wrap gap-1.5 text-[11px]">
+                          <span className="font-extrabold text-slate-900">
+                            👷 {job.completionReports.length > 1 ? `Visit #${job.completionReports.length - rIdx} — ` : ''}{rep.staffName || 'Technician'}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold text-[10px]">
+                              {rep.completionStatus || 'COMPLETED'}
+                            </span>
+                            {rep.completedAt && (
+                              <span className="text-[10px] font-semibold text-slate-500">
+                                {new Date(rep.completedAt).toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {rep.workReportSummary && (
+                          <p className="text-xs text-slate-800 font-medium leading-relaxed bg-slate-50 p-2 rounded-lg border border-slate-100 whitespace-pre-wrap">
+                            {rep.workReportSummary}
+                          </p>
+                        )}
+                        {Array.isArray(rep.photos) && rep.photos.length > 0 && (
+                          <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 pt-1">
+                            {rep.photos.map((photo, pIdx) => {
+                              const imgUrl = getMediaUrl(photo.filePath || photo.file_path || '');
+                              const pKey = `card-${job.id}-${rep.id || rIdx}-${photo.id || pIdx}`;
+                              const isBroken = Boolean(failedPhotos[pKey]);
+                              return (
+                                <a
+                                  key={pKey}
+                                  href={imgUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-100 aspect-square block hover:shadow-md transition-all"
+                                  title={isBroken ? 'Legacy photo unavailable' : (photo.fileName || 'Visit Photo')}
+                                >
+                                  {isBroken ? (
+                                    <div className="w-full h-full flex flex-col items-center justify-center p-1 text-center text-slate-500">
+                                      <AlertCircle size={14} className="text-rose-400 mb-0.5" />
+                                      <span className="text-[8px] font-bold">Unavailable</span>
+                                    </div>
+                                  ) : (
+                                    <img
+                                      src={imgUrl}
+                                      alt={photo.fileName || 'Visit Photo'}
+                                      loading="lazy"
+                                      className="w-full h-full object-cover"
+                                      onError={() => setFailedPhotos(prev => ({ ...prev, [pKey]: true }))}
+                                    />
+                                  )}
+                                </a>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (job.workReportSummary || job.completionReport?.workReportSummary) && (
                 <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1.5 shadow-2xs">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
@@ -300,6 +393,10 @@ export default function MaintenanceStaffHistoryPage() {
 
             <form onSubmit={handleEditSubmit} className="flex flex-col flex-1 overflow-hidden">
               <div className="p-5 overflow-y-auto space-y-5 flex-1">
+                {editJobTimeline.length > 0 && (
+                  <JobHistoryTimeline timeline={editJobTimeline} title="Full Visit, Reschedule & Photo History" />
+                )}
+
                 <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 font-semibold">
                   ⚠ Editing materials will adjust warehouse inventory (delta reconciliation). Only add/remove what changed.
                 </p>

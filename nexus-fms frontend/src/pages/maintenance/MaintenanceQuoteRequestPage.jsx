@@ -14,6 +14,7 @@ import { resolveMediaUrl } from '../../utils/mediaResolver';
 
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import Pagination from '../../components/common/Pagination';
+import { compareByDateField } from '../../utils/dateSort';
 
 const EXPIRY_OPTIONS = [
   { value: '1', label: '1 Day' },
@@ -394,12 +395,12 @@ export default function MaintenanceQuoteRequestPage() {
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
                 {[...requests]
-                  .sort((a, b) => {
-                    const tA = (a.createdAt || a.created_at) ? new Date(a.createdAt || a.created_at).getTime() : 0;
-                    const tB = (b.createdAt || b.created_at) ? new Date(b.createdAt || b.created_at).getTime() : 0;
-                    const diff = tA !== tB ? tA - tB : Number(a.id || 0) - Number(b.id || 0);
-                    return sortOrder === 'uploaded-oldest' ? diff : -diff;
-                  })
+                  .sort((a, b) =>
+                    compareByDateField(a, b, {
+                      getDate: (r) => r.createdAt || r.created_at || null,
+                      direction: sortOrder === 'uploaded-oldest' ? 'asc' : 'desc',
+                    })
+                  )
                   .slice((currentPage - 1) * pageSize, currentPage * pageSize)
                   .map((req) => {
                   const hasPhotos = req.photos && req.photos.length > 0;

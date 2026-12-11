@@ -302,6 +302,7 @@ export default function MaintenanceCalendarPage() {
   const [modalSubmitting, setModalSubmitting] = useState(false);
   const [modalSuccessMsg, setModalSuccessMsg] = useState('');
   const [modalErrorMsg, setModalErrorMsg] = useState('');
+  const [failedModalPhotos, setFailedModalPhotos] = useState({});
 
   // Work Order Edit Mode State
   const [isEditingJob, setIsEditingJob] = useState(false);
@@ -327,9 +328,13 @@ export default function MaintenanceCalendarPage() {
     setSelectedJob(job);
     setIsEditingJob(Boolean(startInEditMode));
     setModalPhotos([]);
+    setFailedModalPhotos({});
+    // Keep new-visit report input empty for active/reassigned jobs so prior technician reports
+    // (shown separately in JobHistoryTimeline above) are never accidentally resubmitted as a new visit.
+    const isAlreadyFinished = ['Completed Jobs', 'Invoiced', 'Invoice'].includes(job.section || job.pipeline_stage);
     const rawReport = job.workReport || job.completionReport || '';
     const cleanReport = typeof rawReport === 'string' ? rawReport : (rawReport?.summary || rawReport?.work_report_summary || rawReport?.notes || '');
-    setModalReportText(cleanReport);
+    setModalReportText(isAlreadyFinished ? cleanReport : '');
     setModalHoursSpent(String(job.durationHours || '1.5'));
     setModalSuccessMsg('');
     setModalErrorMsg('');
@@ -360,9 +365,10 @@ export default function MaintenanceCalendarPage() {
       const full = fullRes?.data || null;
       const timeline = histRes?.timeline || histRes?.data?.timeline || [];
       if (full) {
+        const isFullFinished = ['Completed Jobs', 'Invoiced', 'Invoice'].includes(full.section || full.pipeline_stage || job.section);
         const rawFullReport = full.workReport || full.completionReport || full.work_report || '';
         const cleanFullReport = typeof rawFullReport === 'string' ? rawFullReport : (rawFullReport?.summary || rawFullReport?.work_report_summary || rawFullReport?.notes || '');
-        if (cleanFullReport) setModalReportText(cleanFullReport);
+        if (isFullFinished && cleanFullReport) setModalReportText(cleanFullReport);
         setSelectedJob(prev => ({
           ...prev,
           ...full,
@@ -2437,22 +2443,36 @@ export default function MaintenanceCalendarPage() {
                       {selectedJob.attachedPhotos.map((photo, pIdx) => {
                         const rawUrl = photo.file_path || photo.filePath || photo;
                         const fullUrl = resolveMediaUrl(rawUrl);
+                        const photoKey = `${selectedJob.id}-${photo.id || pIdx}`;
+                        const isBroken = Boolean(failedModalPhotos[photoKey]);
                         return (
                           <div
                             key={pIdx}
                             onClick={() => window.open(fullUrl, '_blank')}
                             className="relative group rounded-xl overflow-hidden border border-slate-200 aspect-square bg-slate-100 cursor-pointer shadow-2xs hover:shadow-md transition-all"
-                            title="Click to view full photo"
+                            title={isBroken ? 'Legacy photo file unavailable on server' : 'Click to view full photo'}
                           >
-                            <img
-                              src={fullUrl}
-                              alt={photo.file_name || `Photo ${pIdx + 1}`}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                              onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                            />
-                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-[10px] font-bold">
-                              <Eye size={16} />
-                            </div>
+                            {isBroken ? (
+                              <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-slate-100 text-slate-500">
+                                <AlertCircle size={18} className="text-rose-400 mb-1" />
+                                <span className="text-[9px] font-bold leading-tight">Photo unavailable</span>
+                                <span className="text-[8px] text-slate-400 truncate max-w-full mt-0.5">
+                                  {photo.file_name || photo.fileName || 'Legacy file'}
+                                </span>
+                              </div>
+                            ) : (
+                              <>
+                                <img
+                                  src={fullUrl}
+                                  alt={photo.file_name || `Photo ${pIdx + 1}`}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                  onError={() => setFailedModalPhotos(prev => ({ ...prev, [photoKey]: true }))}
+                                />
+                                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-[10px] font-bold">
+                                  <Eye size={16} />
+                                </div>
+                              </>
+                            )}
                           </div>
                         );
                       })}
@@ -2488,8 +2508,17 @@ export default function MaintenanceCalendarPage() {
                 {/* 6. CONTRACTOR ON-SITE COMPLETION ACTIONS */}
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                   <h4 className="text-xs font-black uppercase tracking-wider text-[#00204a] flex items-center gap-1.5 border-b border-slate-200 pb-2">
-                    <Wrench size={14} className="text-sky-600" /> Contractor Completion Report
+                    <Wrench size={14} className="text-sky-600" />
+                    {['Completed Jobs', 'Invoiced', 'Invoice'].includes(selectedJob.section || selectedJob.pipeline_stage)
+                      ? 'Contractor Completion Report'
+                      : 'New Visit Completion Report'}
                   </h4>
+                  {!['Completed Jobs', 'Invoiced', 'Invoice'].includes(selectedJob.section || selectedJob.pipeline_stage) &&
+                    Array.isArray(selectedJob.completionReports) && selectedJob.completionReports.length > 0 && (
+                      <p className="text-[11px] text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-1.5 font-semibold">
+                        ℹ️ {selectedJob.completionReports.length} previous visit report{selectedJob.completionReports.length > 1 ? 's are' : ' is'} preserved in the History Timeline above. Enter only your new visit notes below.
+                      </p>
+                    )}
 
                   {/* Work Completion Report Textarea */}
                   <div className="space-y-1">

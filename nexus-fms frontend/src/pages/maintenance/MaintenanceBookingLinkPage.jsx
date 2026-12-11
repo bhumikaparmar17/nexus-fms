@@ -16,6 +16,7 @@ import { slideInBottom, staggerContainer, staggerItem } from '../../utils/motion
 
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import Pagination from '../../components/common/Pagination';
+import { compareByDateField } from '../../utils/dateSort';
 
 const DURATION_OPTIONS = [
   { value: '0.5', label: '30 Minutes (0.5h)' },
@@ -40,6 +41,7 @@ export default function MaintenanceBookingLinkPage() {
   const [tenants, setTenants] = useState([]);
   const [staffList, setStaffList] = useState([]);
   const [requests, setRequests] = useState([]);
+  const [sortOrder, setSortOrder] = useState('uploaded-newest');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [inspectReq, setInspectReq] = useState(null);
@@ -596,9 +598,22 @@ export default function MaintenanceBookingLinkPage() {
           animate="visible"
           className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm"
         >
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="text-sm font-black text-[#00204a]">Active Booking Links & Statuses</h3>
-            <span className="text-xs text-slate-500 font-medium">{requests.length} Requests Total</span>
+          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-sm font-black text-[#00204a]">Active Booking Links &amp; Statuses</h3>
+            <div className="flex items-center gap-3">
+              <select
+                value={sortOrder}
+                onChange={(e) => { setSortOrder(e.target.value); setCurrentPage(1); }}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 focus:outline-none focus:border-[#00204a] cursor-pointer"
+                title="Sort booking links"
+              >
+                <option value="uploaded-oldest">Uploaded Date: Oldest → Newest</option>
+                <option value="uploaded-newest">Uploaded Date: Newest → Oldest</option>
+                <option value="booking-oldest">Booking Date: Oldest → Newest</option>
+                <option value="booking-newest">Booking Date: Newest → Oldest</option>
+              </select>
+              <span className="text-xs text-slate-500 font-medium">{requests.length} Requests Total</span>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -613,7 +628,22 @@ export default function MaintenanceBookingLinkPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
-              {requests.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((req) => (
+              {[...requests]
+                .sort((a, b) => {
+                  if (sortOrder === 'booking-oldest' || sortOrder === 'booking-newest') {
+                    return compareByDateField(a, b, {
+                      getDate: (r) => r.bookedDate || null,
+                      getTimeSlot: (r) => r.bookedTimeSlot || null,
+                      direction: sortOrder === 'booking-oldest' ? 'asc' : 'desc',
+                    });
+                  }
+                  return compareByDateField(a, b, {
+                    getDate: (r) => r.createdAt || null,
+                    direction: sortOrder === 'uploaded-oldest' ? 'asc' : 'desc',
+                  });
+                })
+                .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                .map((req) => (
                 <tr key={req.id} className="hover:bg-slate-50/80 transition-colors">
                   <td className="px-6 py-4">
                     <p className="font-bold text-slate-900">{req.tenantName}</p>

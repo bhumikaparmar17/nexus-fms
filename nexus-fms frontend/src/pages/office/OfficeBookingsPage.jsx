@@ -9,6 +9,7 @@ import { FormField, SelectField } from '../../components/forms/FormFields';
 import Toast from '../../components/common/Toast';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import Pagination from '../../components/common/Pagination';
+import { compareByDateField } from '../../utils/dateSort';
 
 const TIME_SLOTS = [
   { value: '08:00 - 09:30', label: '08:00 - 09:30 AM' },
@@ -181,25 +182,18 @@ export default function OfficeBookingsPage() {
 
   const sortedJobs = [...filteredJobs].sort((a, b) => {
     if (sortOrder === 'booking-oldest' || sortOrder === 'booking-newest') {
-      const getBookingMs = (job) => {
-        const d = getISODate(job.scheduledDate);
-        if (!d) return null;
-        const slotStart = (job.scheduledTimeSlot || '00:00').split('-')[0].trim();
-        const dt = new Date(`${d}T${slotStart.length === 5 ? slotStart : '00:00'}:00`);
-        return Number.isNaN(dt.getTime()) ? new Date(d).getTime() : dt.getTime();
-      };
-      const tA = getBookingMs(a);
-      const tB = getBookingMs(b);
-      if (tA === null && tB === null) return Number(a.id || 0) - Number(b.id || 0);
-      if (tA === null) return 1;
-      if (tB === null) return -1;
-      const diff = tA !== tB ? tA - tB : Number(a.id || 0) - Number(b.id || 0);
-      return sortOrder === 'booking-oldest' ? diff : -diff;
+      // Strictly use original appointment booking date (booking_requests.booked_date),
+      // never mutable rescheduled scheduledDate. NULLs always sort last.
+      return compareByDateField(a, b, {
+        getDate: (job) => job.bookedDate || null,
+        getTimeSlot: (job) => job.bookedTimeSlot || null,
+        direction: sortOrder === 'booking-oldest' ? 'asc' : 'desc',
+      });
     }
-    const cA = (a.createdAtRaw || a.createdAt) ? new Date(a.createdAtRaw || a.createdAt).getTime() : 0;
-    const cB = (b.createdAtRaw || b.createdAt) ? new Date(b.createdAtRaw || b.createdAt).getTime() : 0;
-    const diff = cA !== cB ? cA - cB : Number(a.id || 0) - Number(b.id || 0);
-    return sortOrder === 'uploaded-oldest' ? diff : -diff;
+    return compareByDateField(a, b, {
+      getDate: (job) => job.createdAtRaw || job.createdAt || null,
+      direction: sortOrder === 'uploaded-oldest' ? 'asc' : 'desc',
+    });
   });
 
   const paginatedJobs = sortedJobs.slice(

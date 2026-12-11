@@ -177,6 +177,9 @@ const formatJobRow = (r, role) => {
     quoteAmount: r.quote_amount ? parseFloat(r.quote_amount) : null,
     scheduledDate: formatDateToISO(r.scheduled_date || r.booked_date || r.appointment_date),
     scheduledTimeSlot: r.scheduled_time_slot || r.booked_time_slot || r.time_slot || null,
+    bookedDate: formatDateToISO(r.booked_date),
+    bookedTimeSlot: r.booked_time_slot || null,
+    bookedAt: r.booked_at || null,
     secureToken: r.secure_token,
     createdAt: formatDateToISO(r.created_at),
     createdAtRaw: r.created_at || null,
@@ -237,7 +240,7 @@ const formatJobRow = (r, role) => {
 // @access  Private (JWT Required)
 const getJobs = async (req, res, next) => {
   try {
-    const { section, search, staffId } = req.query;
+    const { section, search, staffId, sortBy, sortOrder } = req.query;
 
     let sql = `
       SELECT 
@@ -246,6 +249,7 @@ const getJobs = async (req, res, next) => {
         COALESCE(w.scheduled_time_slot, b.booked_time_slot) as scheduled_time_slot,
         b.booked_date,
         b.booked_time_slot,
+        b.booked_at,
         (SELECT SUM(total_cost) FROM job_material_costs jmc WHERE jmc.work_order_id = w.id) AS total_material_cost,
         r.full_name as live_resident_name,
         r.phone as live_contact_phone,
@@ -302,7 +306,16 @@ const getJobs = async (req, res, next) => {
       queryParams.push(term, term, term, term, term, term, term);
     }
 
-    sql += ' ORDER BY w.created_at DESC';
+    // Validated server-side sorting (whitelisted fields only; NULLs always last; deterministic ID tie-breaker)
+    const cleanSortBy = String(sortBy || '').trim().toLowerCase();
+    const cleanDir = String(sortOrder || '').trim().toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+    if (cleanSortBy === 'booking_date') {
+      sql += ` ORDER BY (b.booked_date IS NULL) ASC, b.booked_date ${cleanDir}, (b.booked_time_slot IS NULL) ASC, b.booked_time_slot ${cleanDir}, w.id ${cleanDir}`;
+    } else if (cleanSortBy === 'created_at') {
+      sql += ` ORDER BY (w.created_at IS NULL) ASC, w.created_at ${cleanDir}, w.id ${cleanDir}`;
+    } else {
+      sql += ' ORDER BY w.created_at DESC, w.id DESC';
+    }
 
     const [rows] = await pool.query(sql, queryParams);
 
@@ -1479,11 +1492,26 @@ const updateJobStatus = async (req, res, next) => {
           });
         }
 
-        // Audit log for manual assignment / reassignment
+        // Audit log for manual assignment / reassignment (with resolved technician names)
         const assignType = (prevStaffId !== null && prevStaffId !== undefined) ? 'REASSIGNMENT' : 'MANUAL_ADMIN';
+        let prevTechName = prevStaffId ? `Staff #${prevStaffId}` : null;
+        let nextTechName = targetStaffId ? `Staff #${targetStaffId}` : null;
+        try {
+          const lookupIds = [prevStaffId, targetStaffId].filter(v => v !== null && v !== undefined);
+          if (lookupIds.length > 0) {
+            const [sNameRows] = await pool.query(
+              `SELECT sp.id, u.full_name FROM staff_profiles sp JOIN users u ON sp.user_id = u.id WHERE sp.id IN (?)`,
+              [lookupIds]
+            );
+            const sNameMap = Object.fromEntries(sNameRows.map(r => [Number(r.id), r.full_name]));
+            if (prevStaffId && sNameMap[Number(prevStaffId)]) prevTechName = sNameMap[Number(prevStaffId)];
+            if (targetStaffId && sNameMap[Number(targetStaffId)]) nextTechName = sNameMap[Number(targetStaffId)];
+          }
+        } catch (nameErr) {}
+
         const reasonText = (prevStaffId !== null && prevStaffId !== undefined)
-          ? `Manually reassigned from Staff ID #${prevStaffId} by ${req.user?.full_name || 'Office Admin'}`
-          : `Manually assigned by ${req.user?.full_name || 'Office Admin'}`;
+          ? `Reassigned from ${prevTechName} to ${nextTechName} by ${req.user?.full_name || 'Office Admin'}`
+          : `Assigned to ${nextTechName} by ${req.user?.full_name || 'Office Admin'}`;
 
         await pool.query(
           `INSERT INTO job_assignment_logs 
@@ -1602,6 +1630,24 @@ const updateJobStatus = async (req, res, next) => {
         : schedChanged
           ? 'Appointment Schedule Updated'
           : 'Technician Reassigned';
+
+      let detailNote = `Updated by ${req.user?.full_name || 'Admin'} via job details.`;
+      if (staffChanged) {
+        try {
+          const idsToResolve = [prevStaffId, targetStaffId].filter(v => v !== null && v !== undefined);
+          const [staffRowsResolved] = idsToResolve.length > 0
+            ? await pool.query(
+                `SELECT sp.id, u.full_name FROM staff_profiles sp JOIN users u ON sp.user_id = u.id WHERE sp.id IN (?)`,
+                [idsToResolve]
+              )
+            : [[]];
+          const nm = Object.fromEntries(staffRowsResolved.map(r => [Number(r.id), r.full_name]));
+          const fromLabel = prevStaffId ? (nm[Number(prevStaffId)] || `Staff #${prevStaffId}`) : 'Unassigned';
+          const toLabel = targetStaffId ? (nm[Number(targetStaffId)] || `Staff #${targetStaffId}`) : 'Unassigned';
+          detailNote = `Reassigned from ${fromLabel} to ${toLabel}${schedChanged ? ' (with schedule update)' : ''} by ${req.user?.full_name || 'Admin'}.`;
+        } catch (resolveErr) {}
+      }
+
       await pool.query(
         `INSERT INTO appointment_history (
           work_order_id, action_type, previous_date, previous_time, new_date, new_time,
@@ -1617,7 +1663,7 @@ const updateJobStatus = async (req, res, next) => {
           req.user?.id || null,
           req.user?.role || 'OFFICE_ADMIN',
           reasonTxt,
-          `Updated by ${req.user?.full_name || 'Admin'} via job details.`,
+          detailNote,
         ]
       ).catch(() => {});
     }
@@ -2143,11 +2189,19 @@ const getAssignmentHistory = async (req, res, next) => {
       console.warn('[Job History] Could not query appointment_history:', ahErr.message);
     }
 
-    // Build unified chronological/newest-first Work Order Timeline (stages, reschedules, visits, reports & photos)
+    // Build unified chronological/newest-first Work Order Timeline (stages, reschedules, assignments, bookings, visits, reports & photos)
     let timeline = [];
     try {
-      const [[woMetaRows], [completionRows], [staffMediaRows], [custMediaRows], [cancelMediaRows]] = await Promise.all([
-        pool.query('SELECT id, job_number, title, pipeline_stage, created_at FROM work_orders WHERE id = ? LIMIT 1', [id]),
+      const [[woMetaRows], [completionRows], [staffMediaRows], [custMediaRows], [cancelMediaRows], [bookingRows]] = await Promise.all([
+        pool.query(
+          `SELECT w.id, w.job_number, w.title, w.pipeline_stage, w.created_at, w.created_by,
+                  w.external_reference_id, w.original_sender_email,
+                  u_cr.full_name as creator_name, u_cr.role as creator_role
+           FROM work_orders w
+           LEFT JOIN users u_cr ON w.created_by = u_cr.id
+           WHERE w.id = ? LIMIT 1`,
+          [id]
+        ),
         pool.query(
           `SELECT c.id, c.work_order_id, c.staff_id, c.work_report_summary, c.materials_used, c.completion_status, c.completed_at, c.created_at,
                   u.full_name as staff_name, sp.staff_code
@@ -2179,6 +2233,13 @@ const getAssignmentHistory = async (req, res, next) => {
            LEFT JOIN users u ON cm.uploaded_by = u.id
            WHERE cm.work_order_id = ?
            ORDER BY cm.created_at DESC, cm.id DESC`,
+          [id]
+        ).catch(() => [[]]),
+        pool.query(
+          `SELECT id, status, booked_date, booked_time_slot, booked_at, booked_by_phone
+           FROM booking_requests
+           WHERE work_order_id = ? AND booked_at IS NOT NULL
+           ORDER BY booked_at DESC`,
           [id]
         ).catch(() => [[]]),
       ]);
@@ -2218,17 +2279,74 @@ const getAssignmentHistory = async (req, res, next) => {
                   ? (ah.reason || 'Appointment Rescheduled')
                   : ah.actionType === 'REASSIGNMENT'
                     ? (ah.reason || 'Technician Reassigned')
-                    : (ah.reason || 'Calendar Dispatch'),
-          actorName: ah.performedByName || 'Admin',
+                    : ah.actionType === 'BOOKING'
+                      ? (ah.reason || 'Appointment Booked by Resident')
+                      : ah.actionType === 'COMPLETION_EDIT'
+                        ? 'Completion Report Updated'
+                        : (ah.reason || 'Calendar Dispatch'),
+          actorName: ah.performedByName || (ah.performedByRole === 'TENANT' ? 'Resident' : 'Admin'),
           actorRole: ah.performedByRole || 'ADMIN',
           reason: ah.actionType === 'STAGE_CHANGE' ? null : ah.reason,
-          notes: parsedNotes ? null : ah.notes,
+          notes: parsedNotes ? (parsedNotes.previousSummary ? `Previous report archived before edit.` : null) : ah.notes,
           previousDate: ah.previousDate,
           previousTime: ah.previousTime,
           newDate: ah.newDate,
           newTime: ah.newTime,
           timestamp: ah.timestamp,
           photos: cancelMediaByHistoryId[ah.id] || [],
+        });
+      }
+
+      // 1b. Merge job_assignment_logs into timeline (deduped against appointment_history within ±15s)
+      // Surfaces initial technician assignments and historical Oct–Nov reassignments without duplicate cards.
+      const ahAssignTimestamps = appLogs
+        .filter(a => ['REASSIGNMENT', 'RESCHEDULE', 'DISPATCH'].includes(a.actionType))
+        .map(a => new Date(a.timestamp || 0).getTime())
+        .filter(t => !isNaN(t) && t > 0);
+
+      for (const log of history) {
+        const logTs = new Date(log.timestamp || 0).getTime();
+        const isDuplicateOfAh = ahAssignTimestamps.some(ahTs => Math.abs(ahTs - logTs) <= 15000);
+        if (isDuplicateOfAh) continue;
+
+        const isReassign = log.assignmentType === 'REASSIGNMENT';
+        const techName = log.technician?.name || (log.technician?.staffId ? `Staff #${log.technician.staffId}` : 'Technician');
+        timeline.push({
+          id: `jal-${log.id}`,
+          eventType: isReassign ? 'REASSIGNMENT' : 'DISPATCH',
+          stage: null,
+          title: isReassign ? `Technician Reassigned → ${techName}` : `Technician Assigned: ${techName}`,
+          actorName: log.assignedBy || 'Office Admin',
+          actorRole: 'OFFICE_ADMIN',
+          reason: null,
+          notes: log.reason || null,
+          timestamp: log.timestamp,
+          photos: [],
+        });
+      }
+
+      // 1c. Surface initial Resident Booking from booking_requests (deduped against appointment_history BOOKING/DISPATCH within ±15s)
+      const ahBookingTimestamps = appLogs
+        .filter(a => ['BOOKING', 'DISPATCH'].includes(a.actionType))
+        .map(a => new Date(a.timestamp || 0).getTime())
+        .filter(t => !isNaN(t) && t > 0);
+
+      for (const br of bookingRows) {
+        const bTs = new Date(br.booked_at || 0).getTime();
+        if (!bTs || isNaN(bTs)) continue;
+        if (ahBookingTimestamps.some(ahTs => Math.abs(ahTs - bTs) <= 15000)) continue;
+        timeline.push({
+          id: `br-${br.id}`,
+          eventType: 'BOOKING',
+          stage: 'Jobs',
+          title: 'Appointment Booked by Resident',
+          actorName: 'Resident (Public Link)',
+          actorRole: 'TENANT',
+          newDate: br.booked_date ? String(br.booked_date).substring(0, 10) : null,
+          newTime: br.booked_time_slot || null,
+          notes: br.booked_by_phone ? `Confirmed via phone ${br.booked_by_phone}` : 'Confirmed via public booking link',
+          timestamp: br.booked_at,
+          photos: [],
         });
       }
 
@@ -2283,16 +2401,30 @@ const getAssignmentHistory = async (req, res, next) => {
         });
       }
 
-      // 4. Work Order Created
+      // 4. Work Order Created (use real creator when available; distinguish webhook/external jobs cleanly)
       if (woMetaRows.length > 0) {
+        const meta = woMetaRows[0];
+        const isWebhookCreated = Boolean(meta.external_reference_id || meta.original_sender_email);
+        const creatorDisplayName = meta.creator_name
+          ? meta.creator_name
+          : isWebhookCreated
+            ? 'Inbound Email / Webhook'
+            : 'System';
+        const creatorDisplayRole = meta.creator_role
+          ? meta.creator_role
+          : isWebhookCreated
+            ? 'EXTERNAL'
+            : 'SYSTEM';
+
         timeline.push({
-          id: `created-${woMetaRows[0].id}`,
+          id: `created-${meta.id}`,
           eventType: 'CREATED',
           stage: 'Created',
-          title: `Work Order #${woMetaRows[0].job_number || woMetaRows[0].id} Created`,
-          actorName: 'System / Office',
-          actorRole: 'SYSTEM',
-          timestamp: woMetaRows[0].created_at,
+          title: `Work Order #${meta.job_number || meta.id} Created`,
+          actorName: creatorDisplayName,
+          actorRole: creatorDisplayRole,
+          notes: isWebhookCreated && meta.original_sender_email ? `Source: Inbound Email` : null,
+          timestamp: meta.created_at,
           photos: [],
         });
       }
