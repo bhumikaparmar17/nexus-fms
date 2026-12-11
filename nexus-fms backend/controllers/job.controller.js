@@ -147,11 +147,16 @@ const formatJobRow = (r, role) => {
   const phoneCanSMS = anyPhoneCanSMS || canReceiveSMS(rawPhone);
   const jobTasksList = normalizeJobTasks(r.job_tasks);
 
+  const maskedStage =
+    userRole === 'MAINTENANCE_STAFF' && ['Invoiced', 'Invoice'].includes(r.pipeline_stage)
+      ? 'Completed Jobs'
+      : r.pipeline_stage;
+
   const job = {
     id: r.id,
     jobNumber: r.job_number,
     workOrderReference: r.work_order_reference || null,
-    section: r.pipeline_stage, // Maps to 5 Kanban stages
+    section: maskedStage, // Maps to 5 Kanban stages (Invoiced masked to Completed Jobs for Technicians)
     title: r.title || r.job_number || 'Work Order',
     tenantId: r.resident_id || null,
     tenantName: finalResidentName,

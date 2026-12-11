@@ -182,10 +182,15 @@ const formatJobRow = (r, mediaList = [], staffMap = {}, currentStaffId = null, c
     photos: staffPhotos.filter(p => Number(p.completionId) === Number(c.id)),
   }));
 
+  const maskedStage =
+    extras.viewerRole === 'MAINTENANCE_STAFF' && ['Invoiced', 'Invoice'].includes(r.pipeline_stage)
+      ? 'Completed Jobs'
+      : r.pipeline_stage;
+
   return {
     id: r.id,
     jobNumber: r.job_number,
-    section: r.pipeline_stage,
+    section: maskedStage,
     title: r.title,
     tenantId: r.resident_id || null,
     tenantName: r.live_resident_name || r.resident_name,
@@ -323,6 +328,7 @@ const getMyAssignedJobs = async (req, res, next) => {
         {
           completionPhotos: completionMediaByJob[r.id] || [],
           cancellationPhotos: cancellationMediaByJob[r.id] || [],
+          viewerRole: req.user?.role || null,
         }
       )
     );
@@ -441,6 +447,7 @@ const getMyAssignedJobById = async (req, res, next) => {
           completionPhotos: completionMediaByJob[job.id] || [],
           cancellationPhotos: cancelMedia,
           appointmentHistory: formattedHistory,
+          viewerRole: req.user?.role || null,
         }
       ),
     });
@@ -1086,7 +1093,10 @@ const getJobCompletionEvidence = async (req, res, next) => {
         workOrderId: job.id,
         jobNumber: job.job_number,
         title: job.title,
-        pipelineStage: job.pipeline_stage,
+        pipelineStage:
+          req.user?.role === 'MAINTENANCE_STAFF' && ['Invoiced', 'Invoice'].includes(job.pipeline_stage)
+            ? 'Completed Jobs'
+            : job.pipeline_stage,
         report: formattedReports[0] || null,
         reports: formattedReports,
         photos: formattedPhotos,

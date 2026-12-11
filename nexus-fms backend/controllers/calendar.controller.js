@@ -43,10 +43,15 @@ const formatJobRow = (r, role) => {
     parsedStaffIds = [r.assigned_staff_id];
   }
 
+  const maskedStage =
+    userRole === 'MAINTENANCE_STAFF' && ['Invoiced', 'Invoice'].includes(r.pipeline_stage)
+      ? 'Completed Jobs'
+      : r.pipeline_stage;
+
   const job = {
     id: r.id,
     jobNumber: r.job_number,
-    section: r.pipeline_stage,
+    section: maskedStage,
     title: r.title,
     tenantId: r.resident_id || null,
     tenantName: r.live_resident_name || r.resident_name,

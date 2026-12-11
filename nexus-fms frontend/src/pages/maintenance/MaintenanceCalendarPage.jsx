@@ -1244,10 +1244,12 @@ export default function MaintenanceCalendarPage() {
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 ring-2 ring-emerald-200" />
               <span>Completed</span>
             </div>
-            <div className="flex items-center gap-1.5 text-blue-800 font-bold">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-blue-200" />
-              <span>Invoiced</span>
-            </div>
+            {!isTechnician && (
+              <div className="flex items-center gap-1.5 text-blue-800 font-bold">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-blue-200" />
+                <span>Invoiced</span>
+              </div>
+            )}
             <div className="flex items-center gap-1.5 text-slate-600 font-bold">
               <span className="w-2.5 h-2.5 rounded-full bg-white border border-slate-400" />
               <span>Awaiting Report</span>

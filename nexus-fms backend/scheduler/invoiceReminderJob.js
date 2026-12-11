@@ -4,6 +4,7 @@ const { dispatchN8NWebhook } = require('../services/webhook.service');
 
 const MAX_INVOICE_REMINDERS = 2;
 const INVOICE_REMINDER_INTERVAL_HOURS = parseInt(process.env.INVOICE_REMINDER_INTERVAL_HOURS || '24', 10);
+const DEFAULT_GOOGLE_REVIEW_LINK = 'https://share.google/Lc4k7bsomXdNuh0Z5';
 
 const getInvoiceSettings = async () => {
   try {
@@ -14,7 +15,7 @@ const getInvoiceSettings = async () => {
         : rows[0].settings_json;
       return {
         enabled: parsed.invoiceRemindersEnabled !== false,
-        googleReviewLink: (parsed.googleReviewLink || process.env.GOOGLE_REVIEW_LINK || '').trim(),
+        googleReviewLink: (parsed.googleReviewLink || process.env.GOOGLE_REVIEW_LINK || DEFAULT_GOOGLE_REVIEW_LINK).trim(),
         companyName: parsed.companyName || 'Nexus FMS',
       };
     }
@@ -23,7 +24,7 @@ const getInvoiceSettings = async () => {
   }
   return {
     enabled: true,
-    googleReviewLink: (process.env.GOOGLE_REVIEW_LINK || '').trim(),
+    googleReviewLink: (process.env.GOOGLE_REVIEW_LINK || DEFAULT_GOOGLE_REVIEW_LINK).trim(),
     companyName: 'Nexus FMS',
   };
 };
@@ -103,9 +104,9 @@ const runInvoiceReminderJob = async () => {
         const jobRef = job.job_number || `JOB-${job.id}`;
 
         const reviewSuffix = cfg.googleReviewLink
-          ? ` We would really appreciate your feedback! Leave us a Google Review here: ${cfg.googleReviewLink}`
+          ? ` If you have a moment, we would really appreciate your Google review here: ${cfg.googleReviewLink}`
           : '';
-        const messageBody = `Hi ${recipientName}, your work order ${jobRef} (${job.title || 'Maintenance'}) has been invoiced by ${cfg.companyName}.${reviewSuffix}`;
+        const messageBody = `Hi ${recipientName}, we hope you are completely satisfied with the maintenance work completed for ${jobRef} (${job.title || 'Maintenance'}) by ${cfg.companyName}. Please let us know if you need any further assistance.${reviewSuffix}`;
 
         if (recipientPhone) {
           await NotificationService.dispatchNotification({
@@ -142,6 +143,9 @@ const runInvoiceReminderJob = async () => {
           maxReminders: MAX_INVOICE_REMINDERS,
           googleReviewLink: cfg.googleReviewLink || null,
           message: messageBody,
+          // Prevent duplicate SMS via N8N when direct Twilio SMS was already dispatched above
+          skipSms: Boolean(recipientPhone),
+          sendSms: !recipientPhone,
         });
 
         sentCount++;
