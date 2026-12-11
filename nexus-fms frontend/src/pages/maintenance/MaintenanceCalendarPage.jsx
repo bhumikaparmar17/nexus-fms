@@ -241,9 +241,26 @@ export default function MaintenanceCalendarPage() {
     const staffName = staff?.name || 'Technician';
     showCalendarToast(`Moving #${movingJob.id} to ${staffName} (${newSlot})...`, 'info');
 
+    const existingStaffIds = Array.isArray(movingJob.assignedStaffIds)
+      ? movingJob.assignedStaffIds
+          .map(id => Number(String(id).replace(/^(stf-|usr-)/, '')))
+          .filter(n => !isNaN(n) && n > 0)
+      : (prevStaffId ? [prevStaffId] : []);
+
+    let nextStaffIds = targetStaffId ? [targetStaffId] : [];
+    if (existingStaffIds.length > 1 && targetStaffId) {
+      if (prevStaffId === targetStaffId) {
+        // Time-only drag on a multi-contractor job: preserve all co-assigned technicians
+        nextStaffIds = existingStaffIds;
+      } else {
+        // Moved to another technician row: replace old primary with new target while preserving co-assigned team
+        nextStaffIds = Array.from(new Set([targetStaffId, ...existingStaffIds.filter(id => id !== prevStaffId)]));
+      }
+    }
+
     const movePayload = {
       assignedStaffId: targetStaffId,
-      assignedStaffIds: targetStaffId ? [targetStaffId] : [],
+      assignedStaffIds: nextStaffIds,
       scheduledTimeSlot: newSlot,
       scheduledDate: selectedDateStr,
       section: movingJob.section || 'Jobs',
@@ -413,6 +430,23 @@ export default function MaintenanceCalendarPage() {
       const cleanTasks = normalizeTaskBoxesForSubmit(editForm.jobTasks);
       const derivedDescription = cleanTasks.length > 0 ? tasksToDescriptionText(cleanTasks) : editForm.description?.trim();
       const nextStaffId = editForm.assignedStaffId ? Number(String(editForm.assignedStaffId).replace(/^(stf-|usr-)/, '')) : null;
+      const prevPrimaryId = selectedJob.assignedStaffId ? Number(String(selectedJob.assignedStaffId).replace(/^(stf-|usr-)/, '')) : null;
+      const existingMultiIds = Array.isArray(selectedJob.assignedStaffIds)
+        ? selectedJob.assignedStaffIds
+            .map(id => Number(String(id).replace(/^(stf-|usr-)/, '')))
+            .filter(n => !isNaN(n) && n > 0)
+        : [];
+      let nextStaffIds = nextStaffId ? [nextStaffId] : [];
+      if (existingMultiIds.length > 1 && nextStaffId) {
+        if (nextStaffId === prevPrimaryId) {
+          nextStaffIds = existingMultiIds;
+        } else {
+          nextStaffIds = Array.from(new Set([nextStaffId, ...existingMultiIds.filter(id => id !== prevPrimaryId)]));
+        }
+      }
+      const preserveMultiFlag = Boolean(
+        (selectedJob.requiresMultipleContractors || selectedJob.requires_multiple_contractors) && nextStaffIds.length > 1
+      );
       const payload = {
         title: editForm.title.trim(),
         property_address: editForm.address.trim(),
@@ -428,8 +462,8 @@ export default function MaintenanceCalendarPage() {
         priority: editForm.priority || 'NORMAL',
         pipeline_stage: editForm.section || 'Jobs',
         assigned_staff_id: nextStaffId,
-        assigned_staff_ids: nextStaffId ? [nextStaffId] : [],
-        requires_multiple_contractors: false,
+        assigned_staff_ids: nextStaffIds,
+        requires_multiple_contractors: preserveMultiFlag,
         scheduled_date: editForm.scheduledDate || null,
         scheduled_time_slot: editForm.scheduledTimeSlot || null,
       };
@@ -564,10 +598,10 @@ export default function MaintenanceCalendarPage() {
     try {
       setRemindingContractor(true);
       const res = await jobService.remindContractor(jobId);
-      showToast(res.message || '✓ Daily reminder active. SMS sent to contractor.', 'success');
+      showCalendarToast(res.message || '✓ Daily reminder active. SMS sent to contractor.', 'success');
       await loadCalendarData();
     } catch (err) {
-      showToast(`⚠️ Reminder Failed: ${err.response?.data?.message || err.message}`, 'error');
+      showCalendarToast(`⚠️ Reminder Failed: ${err.response?.data?.message || err.message}`, 'error');
     } finally {
       setRemindingContractor(false);
     }
@@ -751,16 +785,13 @@ export default function MaintenanceCalendarPage() {
     loadCalendarData();
   }, [loadCalendarData]);
 
-  // Match staff member against logged-in technician user
+  // Match staff member against logged-in technician user (never compare staff_profile.id against user.id)
   const isMyStaff = useCallback((s) => {
     if (!user) return false;
     const staffUserId = s.userId || s.user_id;
-    const staffProfileId = s.profileId || s.id;
-    const cleanStaffId = Number(String(staffProfileId || '').replace(/^(stf-|usr-)/, ''));
     const cleanUserId = Number(String(user.id || '').replace(/^(stf-|usr-)/, ''));
 
-    if (staffUserId && Number(staffUserId) === cleanUserId) return true;
-    if (cleanStaffId && cleanStaffId === cleanUserId) return true;
+    if (staffUserId && cleanUserId && Number(staffUserId) === cleanUserId) return true;
     if (s.email && user.email && s.email.toLowerCase().trim() === user.email.toLowerCase().trim()) return true;
     if (s.name && user.name && s.name.toLowerCase().trim() === user.name.toLowerCase().trim()) return true;
 
@@ -820,14 +851,23 @@ export default function MaintenanceCalendarPage() {
       const uEmail = (user.email || '').toLowerCase().trim();
 
       base = jobs.filter(j => {
-        // Strict Single-Contractor Isolation: Must be the primary assigned contractor for this job
+        // Match primary assigned contractor OR co-assigned multi-contractor team member
         const primaryStaffId = j.assignedStaffId ? Number(String(j.assignedStaffId).replace(/^(stf-|usr-)/, '')) : null;
         if (cleanMyId && primaryStaffId === cleanMyId) return true;
-        if (cleanUserId && primaryStaffId === cleanUserId) return true;
+
+        if (cleanMyId && Array.isArray(j.assignedStaffIds)) {
+          const allIds = j.assignedStaffIds
+            .map(id => Number(String(id).replace(/^(stf-|usr-)/, '')))
+            .filter(n => !isNaN(n) && n > 0);
+          if (allIds.includes(cleanMyId)) return true;
+        }
 
         const jName = (j.assignedStaffName || j.staffName || '').toLowerCase().trim();
         if (uName && jName && (jName === uName || jName === uName.split(' ')[0])) {
           return true;
+        }
+        if (uName && Array.isArray(j.assignedStaffNames)) {
+          if (j.assignedStaffNames.some(n => String(n || '').toLowerCase().trim() === uName)) return true;
         }
 
         const jEmail = (j.assignedStaffEmail || j.staffEmail || '').toLowerCase().trim();
@@ -930,8 +970,28 @@ export default function MaintenanceCalendarPage() {
 
   const unassignedJobsToday = useMemo(() => {
     if (isTechnician) return [];
-    return selectedDateBookings.filter(j => !j.assignedStaffId && (!j.assignedStaffIds || j.assignedStaffIds.length === 0));
-  }, [selectedDateBookings, isTechnician]);
+    const timelineStaffIds = new Set(
+      timelineStaff
+        .map(s => Number(String(s.id || s.profileId || '').replace(/^(stf-|usr-)/, '')))
+        .filter(n => !isNaN(n) && n > 0)
+    );
+    return selectedDateBookings.filter(j => {
+      const pId = j.assignedStaffId ? Number(String(j.assignedStaffId).replace(/^(stf-|usr-)/, '')) : null;
+      const multiIds = Array.isArray(j.assignedStaffIds)
+        ? j.assignedStaffIds
+            .map(id => Number(String(id).replace(/^(stf-|usr-)/, '')))
+            .filter(n => !isNaN(n) && n > 0)
+        : [];
+      const hasNoStaff = !pId && multiIds.length === 0;
+      if (hasNoStaff) return true;
+      // Fallback: if viewing ALL technicians and job's assigned staff is not in timelineStaff, show here instead of hiding
+      if (selectedStaffId === 'ALL' && timelineStaffIds.size > 0) {
+        const matchesAnyRow = (pId && timelineStaffIds.has(pId)) || multiIds.some(id => timelineStaffIds.has(id));
+        if (!matchesAnyRow) return true;
+      }
+      return false;
+    });
+  }, [selectedDateBookings, isTechnician, timelineStaff, selectedStaffId]);
 
   const currentYear = currentDate.getFullYear();
   const currentMonthIdx = currentDate.getMonth();
@@ -941,10 +1001,12 @@ export default function MaintenanceCalendarPage() {
   const firstDayOfWeek = new Date(currentYear, currentMonthIdx, 1).getDay();
   const totalDaysInMonth = new Date(currentYear, currentMonthIdx + 1, 0).getDate();
 
-  // Calculate Week Days for Weekly View
+  // Calculate Week Days for Weekly View (Monday-to-Sunday, Sunday-safe)
   const weekDays = useMemo(() => {
     const curr = new Date(currentDate);
-    const first = curr.getDate() - curr.getDay() + 1; // Mon
+    const dayOfWeek = curr.getDay(); // 0 = Sun, 1 = Mon, ..., 6 = Sat
+    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    const first = curr.getDate() + diffToMonday; // Mon
     const days = [];
     for (let i = 0; i < 7; i++) {
       const next = new Date(curr.getFullYear(), curr.getMonth(), first + i);
@@ -1054,6 +1116,7 @@ export default function MaintenanceCalendarPage() {
                 Monthly View
               </button>
               <button
+                type="button"
                 onClick={() => setViewMode('weekly')}
                 className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
                   viewMode === 'weekly'
@@ -1062,16 +1125,6 @@ export default function MaintenanceCalendarPage() {
                 }`}
               >
                 Weekly View
-              </button>
-              <button
-                onClick={() => setViewMode('daily')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                  viewMode === 'daily'
-                    ? 'bg-[#00204a] text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Daily View
               </button>
             </div>
 
@@ -1708,10 +1761,11 @@ export default function MaintenanceCalendarPage() {
 
                   <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden text-xs">
                     {TIME_SLOTS.map((slot) => {
+                      const slotHour = parseInt(slot.substring(0, 2), 10);
                       const matchingJobs = selectedDateBookings.filter((b) => {
-                        // Match by START hour only (e.g. "14:30 - 17:00" belongs in the 14:00 row, not 17:00)
-                        const start = (b.scheduledTimeSlot || '').split('-')[0].trim();
-                        return start.substring(0, 2) === slot.substring(0, 2);
+                        if (!b.scheduledTimeSlot || !String(b.scheduledTimeSlot).trim()) return false;
+                        const { startHour } = parseTimeSlotHours(b.scheduledTimeSlot, b.durationHours || 1.5);
+                        return startHour === slotHour;
                       });
                       return (
                         <div key={slot} className="p-3 flex items-center justify-between hover:bg-slate-50">
@@ -1766,6 +1820,68 @@ export default function MaintenanceCalendarPage() {
                         </div>
                       );
                     })}
+                    {(() => {
+                      const validSlotHours = new Set(TIME_SLOTS.map(s => parseInt(s.substring(0, 2), 10)));
+                      const otherTimeJobs = selectedDateBookings.filter((b) => {
+                        if (!b.scheduledTimeSlot || !String(b.scheduledTimeSlot).trim()) return true;
+                        const { startHour } = parseTimeSlotHours(b.scheduledTimeSlot, b.durationHours || 1.5);
+                        return !validSlotHours.has(startHour);
+                      });
+                      if (otherTimeJobs.length === 0) return null;
+                      return (
+                        <div className="p-3 flex items-center justify-between bg-amber-50/40 hover:bg-amber-50/70">
+                          <span className="font-mono font-bold text-amber-900 w-20 leading-tight">
+                            After-Hours
+                            <span className="block text-[9px] font-semibold text-amber-700">18:00+ / Other</span>
+                          </span>
+                          <div className="flex-1 space-y-1">
+                            {otherTimeJobs.map(job => {
+                              const isDone = job.section === 'Completed Jobs' || job.pipeline_stage === 'Completed Jobs';
+                              const isInvoiced = job.section === 'Invoiced' || job.section === 'Invoice' || job.pipeline_stage === 'Invoiced' || job.pipeline_stage === 'Invoice';
+                              return (
+                                <div
+                                  key={job.id}
+                                  onClick={() => openJobModal(job)}
+                                  className={`p-2 rounded-lg border flex items-center justify-between cursor-pointer transition-colors ${
+                                    isDone
+                                      ? 'bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-950'
+                                      : isInvoiced
+                                        ? 'bg-blue-50 border-blue-300 hover:bg-blue-100 text-blue-950'
+                                        : 'bg-white border-amber-200 hover:bg-amber-50/40'
+                                  }`}
+                                >
+                                  <div>
+                                    <p className={`text-xs ${isDone ? 'font-black text-emerald-950' : isInvoiced ? 'font-black text-blue-950' : 'font-extrabold text-slate-900'}`}>
+                                      {isDone ? '🟢 [Completed] ' : isInvoiced ? '🔵 [Invoiced] ' : ''}{job.title}
+                                    </p>
+                                    <p className="text-[10px] text-slate-500">
+                                      ⏰ {job.scheduledTimeSlot || 'Unspecified time'} &bull; {job.tenantName} &bull; {job.address}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    {isDone && (
+                                      <span className="text-[9px] font-black text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-300">
+                                        COMPLETED
+                                      </span>
+                                    )}
+                                    {isInvoiced && (
+                                      <span className="text-[9px] font-black text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded border border-blue-300">
+                                        INVOICED
+                                      </span>
+                                    )}
+                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                      isDone ? 'text-emerald-800 bg-white border-emerald-200' : isInvoiced ? 'text-blue-800 bg-white border-blue-200' : 'text-slate-700 bg-white border-slate-200'
+                                    }`}>
+                                      👤 {getStaffLabel(job, 'Tech')}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               )}
