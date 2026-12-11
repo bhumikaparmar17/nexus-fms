@@ -1081,6 +1081,22 @@ const updateJobStatus = async (req, res, next) => {
     const schedDate = scheduled_date !== undefined ? scheduled_date : scheduledDate;
     const schedSlot = scheduled_time_slot !== undefined ? scheduled_time_slot : scheduledTimeSlot;
 
+    // Role Guard: Maintenance Staff cannot reschedule work orders (only Admin & Office Team can reschedule)
+    if (req.user && req.user.role === 'MAINTENANCE_STAFF' && (schedDate !== undefined || schedSlot !== undefined)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden. Maintenance Staff cannot reschedule work orders.',
+      });
+    }
+
+    // Role Guard: Office Team cannot move work orders to Invoiced (matches moveJobStage)
+    if (req.user && req.user.role === 'OFFICE_TEAM' && newStage === 'Invoiced') {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden. Office Team is not permitted to move work orders to Invoiced.',
+      });
+    }
+
     const updates = [];
     const values = [];
 

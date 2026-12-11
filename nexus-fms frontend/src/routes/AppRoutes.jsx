@@ -48,6 +48,7 @@ const MaintenanceStaffProfilePage = lazy(() => import('../pages/maintenance/Main
 const MaintenanceKPIDashboardPage = lazy(() => import('../pages/maintenance/MaintenanceKPIDashboardPage'));
 const MaintenanceNotificationsPage = lazy(() => import('../pages/maintenance/MaintenanceNotificationsPage'));
 const MaintenanceInventoryPage = lazy(() => import('../pages/maintenance/MaintenanceInventoryPage'));
+const MaintenancePartsOrderingPage = lazy(() => import('../pages/maintenance/MaintenancePartsOrderingPage'));
 const MaintenanceFinancialsPage = lazy(() => import('../pages/maintenance/MaintenanceFinancialsPage'));
 const WorkOrderTrainerPage = lazy(() => import('../pages/maintenance/WorkOrderTrainerPage'));
 
@@ -133,6 +134,7 @@ export default function AppRoutes() {
               <Route path="staff" element={<MaintenanceStaffPage />} />
               <Route path="kpi-dashboard" element={<MaintenanceKPIDashboardPage />} />
               <Route path="inventory" element={<MaintenanceInventoryPage />} />
+              <Route path="parts-orders" element={<MaintenancePartsOrderingPage />} />
               <Route path="calendar" element={<MaintenanceCalendarPage />} />
               <Route path="settings" element={<MaintenanceSettingsPage />} />
               <Route path="notifications" element={<MaintenanceNotificationsPage />} />
@@ -176,6 +178,7 @@ export default function AppRoutes() {
               <Route path="staff" element={<MaintenanceStaffPage />} />
               <Route path="kpi-dashboard" element={<MaintenanceKPIDashboardPage />} />
               <Route path="inventory" element={<MaintenanceInventoryPage />} />
+              <Route path="parts-orders" element={<MaintenancePartsOrderingPage />} />
               <Route path="notifications" element={<MaintenanceNotificationsPage />} />
               <Route path="profile" element={<MaintenanceStaffProfilePage />} />
               {/* Catch any other /office/* paths that should not be accessible */}

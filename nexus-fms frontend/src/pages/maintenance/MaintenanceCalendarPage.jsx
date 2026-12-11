@@ -613,6 +613,35 @@ export default function MaintenanceCalendarPage() {
     }
   };
 
+  // Interactive Checklist Toggle inside Calendar Job Modal (Technicians, Office Team & Admin)
+  const [togglingTaskId, setTogglingTaskId] = useState(null);
+  const handleToggleCalendarJobTask = async (taskId, taskIdx) => {
+    if (!selectedJob || !Array.isArray(selectedJob.jobTasks)) return;
+    const prevTasks = selectedJob.jobTasks;
+    const updatedTasks = prevTasks.map((t, idx) => {
+      const match = taskId !== undefined && taskId !== null
+        ? String(t.id) === String(taskId)
+        : idx === taskIdx;
+      return match
+        ? { ...t, completed: !t.completed, completedAt: !t.completed ? new Date().toISOString() : null }
+        : t;
+    });
+
+    setSelectedJob((prev) => (prev && prev.id === selectedJob.id ? { ...prev, jobTasks: updatedTasks } : prev));
+    setEditForm((prev) => ({ ...prev, jobTasks: updatedTasks }));
+    setTogglingTaskId(taskId ?? taskIdx);
+
+    try {
+      await jobService.updateJobTasks(selectedJob.id, updatedTasks);
+    } catch (err) {
+      setSelectedJob((prev) => (prev && prev.id === selectedJob.id ? { ...prev, jobTasks: prevTasks } : prev));
+      setEditForm((prev) => ({ ...prev, jobTasks: prevTasks }));
+      setModalErrorMsg(`Failed to update checklist item: ${err?.response?.data?.message || err?.message || 'Please try again'}`);
+    } finally {
+      setTogglingTaskId(null);
+    }
+  };
+
   // In-App Reschedule Due to Tenant Modal State (No browser window.prompt popup)
   const [rescheduleModalOpen, setRescheduleModalOpen] = useState(false);
   const [rescheduleReason, setRescheduleReason] = useState('Tenant not home / No access');
@@ -2393,16 +2422,30 @@ export default function MaintenanceCalendarPage() {
                     </div>
                     {Array.isArray(selectedJob.jobTasks) && selectedJob.jobTasks.length > 0 ? (
                       <div className="space-y-1.5">
-                        {selectedJob.jobTasks.map((task, idx) => (
-                          <div key={task.id || idx} className="flex items-start gap-2 text-xs bg-white/90 p-2 rounded-lg border border-amber-200/80">
-                            <span className={`font-black leading-none mt-0.5 ${task.completed ? 'text-emerald-600' : 'text-slate-400'}`}>
-                              {task.completed ? '☑' : '☐'}
-                            </span>
-                            <span className={`font-medium leading-snug ${task.completed ? 'line-through text-slate-400' : 'text-slate-900'}`}>
-                              {task.text}
-                            </span>
-                          </div>
-                        ))}
+                        {selectedJob.jobTasks.map((task, idx) => {
+                          const isBusy = togglingTaskId === (task.id ?? idx);
+                          return (
+                            <label
+                              key={task.id || idx}
+                              className={`flex items-start gap-2.5 text-xs bg-white/95 p-2.5 rounded-lg border transition-colors cursor-pointer select-none ${
+                                task.completed
+                                  ? 'border-emerald-200 bg-emerald-50/40'
+                                  : 'border-amber-200/80 hover:border-amber-400 hover:bg-amber-50/30'
+                              } ${isBusy ? 'opacity-60 pointer-events-none' : ''}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={Boolean(task.completed)}
+                                disabled={isBusy}
+                                onChange={() => handleToggleCalendarJobTask(task.id, idx)}
+                                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
+                              />
+                              <span className={`font-medium leading-snug ${task.completed ? 'line-through text-slate-400' : 'text-slate-900'}`}>
+                                {task.text}
+                              </span>
+                            </label>
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="text-xs text-slate-900 font-medium leading-relaxed whitespace-pre-wrap">
@@ -2560,15 +2603,17 @@ export default function MaintenanceCalendarPage() {
                       <span>{modalSubmitting ? 'Completing...' : 'Complete Work Order & Submit Report'}</span>
                     </button>
 
-                    <button
-                      type="button"
-                      disabled={modalSubmitting}
-                      onClick={handleModalRescheduleDueToTenant}
-                      className="w-full sm:w-auto py-2.5 px-3.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-extrabold text-xs rounded-xl shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
-                      title="Move job back to Jobs Waiting Booking & send tenant re-booking link"
-                    >
-                      <span>📅 Reschedule due to tenant</span>
-                    </button>
+                    {!isTechnician && (
+                      <button
+                        type="button"
+                        disabled={modalSubmitting}
+                        onClick={handleModalRescheduleDueToTenant}
+                        className="w-full sm:w-auto py-2.5 px-3.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-extrabold text-xs rounded-xl shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+                        title="Move job back to Jobs Waiting Booking & send tenant re-booking link"
+                      >
+                        <span>📅 Reschedule due to tenant</span>
+                      </button>
+                    )}
                     {(user?.role === 'OFFICE_ADMIN' || user?.role === 'OFFICE_TEAM' || user?.role === 'SUPER_ADMIN') && (
                       <button
                         type="button"

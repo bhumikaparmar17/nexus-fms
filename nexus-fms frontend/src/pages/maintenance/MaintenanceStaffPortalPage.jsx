@@ -59,6 +59,10 @@ function FileThumbnailPreview({ file, onRemove }) {
 
 export default function MaintenanceStaffPortalPage() {
   const { user } = useAuth();
+  const isTechnicianUser =
+    user?.role === 'MAINTENANCE_STAFF' ||
+    user?.roleKey === 'maintenance-staff' ||
+    user?.roleKey === 'operations-staff';
 
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -770,13 +774,15 @@ export default function MaintenanceStaffPortalPage() {
                       >
                         <Eye size={14} /> View & Complete
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => openCancelModal(job)}
-                        className="py-2.5 px-3 rounded-xl font-bold text-red-700 text-xs bg-red-50 hover:bg-red-100 border border-red-200 transition-all cursor-pointer inline-flex items-center justify-center gap-1"
-                      >
-                        <AlertCircle size={14} /> Reschedule
-                      </button>
+                      {!isTechnicianUser && (
+                        <button
+                          type="button"
+                          onClick={() => openCancelModal(job)}
+                          className="py-2.5 px-3 rounded-xl font-bold text-red-700 text-xs bg-red-50 hover:bg-red-100 border border-red-200 transition-all cursor-pointer inline-flex items-center justify-center gap-1"
+                        >
+                          <AlertCircle size={14} /> Reschedule
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -877,9 +883,11 @@ export default function MaintenanceStaffPortalPage() {
                             <button type="button" onClick={() => openCompleteModal(job)} className="px-3 py-1.5 rounded-xl font-bold text-white text-xs bg-[#00204a] hover:bg-[#001738] transition-all cursor-pointer inline-flex items-center gap-1">
                               <Eye size={14} /> View & Complete
                             </button>
-                            <button type="button" onClick={() => openCancelModal(job)} className="px-3 py-1.5 rounded-xl font-bold text-red-700 text-xs bg-red-50 hover:bg-red-100 border border-red-200 transition-all cursor-pointer inline-flex items-center gap-1">
-                              <AlertCircle size={14} /> Reschedule / Cancel
-                            </button>
+                            {!isTechnicianUser && (
+                              <button type="button" onClick={() => openCancelModal(job)} className="px-3 py-1.5 rounded-xl font-bold text-red-700 text-xs bg-red-50 hover:bg-red-100 border border-red-200 transition-all cursor-pointer inline-flex items-center gap-1">
+                                <AlertCircle size={14} /> Reschedule / Cancel
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1592,15 +1600,17 @@ export default function MaintenanceStaffPortalPage() {
                   <button type="button" onClick={() => setCompleteJobTarget(null)} className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200 bg-slate-100 transition-colors cursor-pointer border border-slate-300">
                     Cancel
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleRescheduleDueToTenant}
-                    disabled={submitting}
-                    className="px-4 py-2.5 rounded-xl text-xs font-black text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
-                    title="Move job back into Jobs Waiting Booking so tenant can reschedule"
-                  >
-                    <RefreshCw size={13} className={submitting ? 'animate-spin' : ''} /> Reschedule due to tenant
-                  </button>
+                  {!isTechnicianUser && (
+                    <button
+                      type="button"
+                      onClick={handleRescheduleDueToTenant}
+                      disabled={submitting}
+                      className="px-4 py-2.5 rounded-xl text-xs font-black text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                      title="Move job back into Jobs Waiting Booking so tenant can reschedule"
+                    >
+                      <RefreshCw size={13} className={submitting ? 'animate-spin' : ''} /> Reschedule due to tenant
+                    </button>
+                  )}
                 </div>
 
                 {completeError && (

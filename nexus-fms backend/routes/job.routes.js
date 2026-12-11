@@ -57,8 +57,8 @@ router.put('/:id/status', updateJobStatus);
 // Tick / Update Job Description Checklist Boxes (Office Admin, Office Team & Maintenance Staff)
 router.put('/:id/tasks', authorizeRoles('OFFICE_ADMIN', 'OFFICE_TEAM', 'MAINTENANCE_STAFF'), updateJobTasks);
 
-// Cancel/Reschedule Endpoint (Maintenance Staff Only)
-router.post('/:id/cancel', authorizeRoles('MAINTENANCE_STAFF', 'OFFICE_ADMIN', 'OFFICE_TEAM', 'SUPER_ADMIN'), upload.single('proof'), cancelJob);
+// Cancel/Reschedule Endpoint (Office Admin & Office Team Only — Technicians cannot cancel/reschedule)
+router.post('/:id/cancel', authorizeRoles('OFFICE_ADMIN', 'OFFICE_TEAM', 'SUPER_ADMIN'), upload.single('proof'), cancelJob);
 
 // Atomic Completion Endpoint (Maintenance Staff Only)
 router.post(

@@ -121,7 +121,8 @@ export default function Header({ onToggleSidebar, collapsed }) {
     navigate('/login');
   };
 
-  const isTech = user?.roleKey === 'maintenance-staff' || user?.roleKey === 'operations-staff';
+  const isTech = user?.roleKey === 'maintenance-staff' || user?.roleKey === 'operations-staff' || user?.role === 'MAINTENANCE_STAFF';
+  const isOfficeTeam = user?.roleKey === 'office-team' || user?.role === 'OFFICE_TEAM';
 
   return (
     <header
@@ -239,7 +240,7 @@ export default function Header({ onToggleSidebar, collapsed }) {
                   <button
                     onClick={() => {
                       setNotifOpen(false);
-                      const baseRoute = isTech ? '/maintenance' : '/admin';
+                      const baseRoute = isTech ? '/maintenance' : isOfficeTeam ? '/office' : '/admin';
                       navigate(`${baseRoute}/notifications`);
                     }}
                     className="text-xs font-bold text-[#00204a] hover:text-[#001738] hover:underline cursor-pointer"
@@ -260,12 +261,16 @@ export default function Header({ onToggleSidebar, collapsed }) {
         <div className="flex items-center gap-3">
           <div className="text-right hidden sm:block">
             <p className="text-xs font-black text-slate-900 leading-snug truncate max-w-[150px]">
-              {user?.full_name || user?.name || (isTech ? 'Maintenance Staff' : 'Office Admin')}
+              {user?.full_name || user?.name || (isTech ? 'Maintenance Staff' : isOfficeTeam ? 'Office Team' : 'Office Admin')}
             </p>
             <div className="mt-0.5">
               {isTech ? (
                 <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200">
                   <Wrench size={10} className="text-emerald-600" /> Maintenance Tech
+                </span>
+              ) : isOfficeTeam ? (
+                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-900 border border-indigo-200">
+                  <Shield size={10} className="text-indigo-600" /> Office Team
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-sky-50 text-sky-900 border border-sky-200">

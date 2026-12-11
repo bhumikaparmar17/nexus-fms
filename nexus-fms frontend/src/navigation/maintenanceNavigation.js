@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   User,
   Boxes,
+  Package,
   Star,
   Sparkles,
   Bell,
@@ -30,6 +31,7 @@ export const maintenanceAdminNavItems = [
   { to: '/admin/staff', label: 'Staff', icon: ShieldCheck },
   { to: '/admin/kpi-dashboard', label: 'KPI Dashboard', icon: Star },
   { to: '/admin/inventory', label: 'Warehouse Inventory', icon: Boxes },
+  { to: '/admin/parts-orders', label: 'Parts Ordering', icon: Package },
   { to: '/admin/calendar', label: 'Calendar', icon: Calendar },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
 ];
@@ -53,6 +55,7 @@ export const officeTeamNavItems = [
   { to: '/office/staff', label: 'Staff', icon: ShieldCheck },
   { to: '/office/kpi-dashboard', label: 'KPI Dashboard', icon: Star },
   { to: '/office/inventory', label: 'Warehouse Inventory', icon: Boxes },
+  { to: '/office/parts-orders', label: 'Parts Ordering', icon: Package },
   { to: '/office/notifications', label: 'Notifications', icon: Bell },
   { to: '/office/profile', label: 'My Profile', icon: User },
 ];

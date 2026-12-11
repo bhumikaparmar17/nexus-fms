@@ -280,28 +280,40 @@ const submitPublicQuoteUpload = async (req, res, next) => {
       });
     }
 
+    // Upload all media files to Cloudinary in parallel BEFORE opening DB transaction
+    // to eliminate multi-photo upload timeouts and avoid holding DB locks during network I/O.
+    const uploadedFiles = await Promise.all(
+      files.map(async (file) => {
+        const mediaType = file.mimetype.startsWith('video') ? 'VIDEO' : 'PHOTO';
+        const uploadResult = await uploadMediaFile(file, 'quotes');
+        const fileUrl = uploadResult?.url || `/uploads/${file.filename}`;
+        return {
+          mediaType,
+          fileUrl,
+          originalname: file.originalname,
+          size: file.size,
+        };
+      })
+    );
+
     await connection.beginTransaction();
 
     const savedMediaList = [];
 
-    // Save uploaded media files into customer_media_uploads (with Cloudinary cloud storage)
-    for (const file of files) {
-      const mediaType = file.mimetype.startsWith('video') ? 'VIDEO' : 'PHOTO';
-      const uploadResult = await uploadMediaFile(file, 'quotes');
-      const fileUrl = uploadResult?.url || `/uploads/${file.filename}`;
-
+    // Save uploaded media records into customer_media_uploads atomically
+    for (const item of uploadedFiles) {
       const [mediaRes] = await connection.query(
         `INSERT INTO customer_media_uploads 
           (work_order_id, quote_request_id, media_type, file_path, file_name, file_size_bytes)
          VALUES (?, ?, ?, ?, ?, ?)`,
-        [workOrderId, requestId, mediaType, fileUrl, file.originalname, file.size]
+        [workOrderId, requestId, item.mediaType, item.fileUrl, item.originalname, item.size]
       );
 
       savedMediaList.push({
         id: mediaRes.insertId,
-        mediaType,
-        filePath: fileUrl,
-        fileName: file.originalname,
+        mediaType: item.mediaType,
+        filePath: item.fileUrl,
+        fileName: item.originalname,
       });
     }
 
