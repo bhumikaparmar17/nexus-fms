@@ -18,6 +18,7 @@ import MultiPhoneEditor, { initPhonesFromRecord, normalizePhonesForSubmit } from
 import { slideInBottom } from '../../utils/motionVariants';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import JobHistoryTimeline from '../../components/maintenance/JobHistoryTimeline';
+import StaffNotesHistoryList, { StaffNotesHeader } from '../../components/common/StaffNotesHistoryList';
 import { parseTimeSlotHours, getEffectiveDurationHours } from '../../utils/durationSlot';
 
 const TIME_SLOTS = [
@@ -573,7 +574,7 @@ export default function MaintenanceCalendarPage() {
 
   useEffect(() => {
     if (selectedJob) {
-      setCalStaffNotesDraft(selectedJob.staffNotes || '');
+      setCalStaffNotesDraft('');
       setCalPartStatusDraft(selectedJob.partOrderStatus || '');
       setCalPartItemDraft(selectedJob.partOrderItem || '');
     }
@@ -584,13 +585,23 @@ export default function MaintenanceCalendarPage() {
     setSavingCalExtras(true);
     try {
       const payload = {
-        staffNotes: calStaffNotesDraft,
         partOrderStatus: calPartStatusDraft || null,
         partOrderItem: calPartItemDraft.trim() || null,
       };
-      await jobService.updateJobStatus(selectedJob.id, payload);
-      setSelectedJob(prev => prev ? { ...prev, ...payload } : prev);
-      setModalSuccessMsg('✓ Staff notes & parts status saved.');
+      if (calStaffNotesDraft.trim()) {
+        payload.appendStaffNote = calStaffNotesDraft.trim();
+      }
+      const res = await jobService.updateJobStatus(selectedJob.id, payload);
+      const updatedJob = res?.data;
+      setSelectedJob(prev => prev ? {
+        ...prev,
+        partOrderStatus: payload.partOrderStatus,
+        partOrderItem: payload.partOrderItem,
+        ...(updatedJob?.staffNotesHistory ? { staffNotesHistory: updatedJob.staffNotesHistory } : {}),
+        ...(updatedJob?.staffNotes !== undefined ? { staffNotes: updatedJob.staffNotes } : {}),
+      } : prev);
+      setCalStaffNotesDraft('');
+      setModalSuccessMsg('✓ Staff note & parts status saved.');
       await loadCalendarData();
     } catch (err) {
       setModalErrorMsg(`Save failed: ${err.response?.data?.message || err.message}`);
@@ -2400,13 +2411,17 @@ export default function MaintenanceCalendarPage() {
                       className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-[#00204a]"
                     />
                   </div>
-                  <textarea
-                    rows={2}
-                    value={calStaffNotesDraft}
-                    onChange={(e) => setCalStaffNotesDraft(e.target.value)}
-                    placeholder="Add internal staff notes..."
-                    className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#00204a]"
-                  />
+                  <div className="space-y-2 pt-1">
+                    <StaffNotesHeader count={Array.isArray(selectedJob.staffNotesHistory) ? selectedJob.staffNotesHistory.length : (selectedJob.staffNotes ? 1 : 0)} />
+                    <StaffNotesHistoryList notes={selectedJob.staffNotesHistory} fallbackText={selectedJob.staffNotes} />
+                    <textarea
+                      rows={2}
+                      value={calStaffNotesDraft}
+                      onChange={(e) => setCalStaffNotesDraft(e.target.value)}
+                      placeholder="Write a new staff note (appended with your name & timestamp)..."
+                      className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#00204a]"
+                    />
+                  </div>
                 </div>
 
                 {/* 4. Job Description & Task Checklist */}

@@ -14,6 +14,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { staggerContainer, staggerItem } from '../../utils/motionVariants';
 import { resolveMediaUrl } from '../../utils/mediaResolver';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
+import StaffNotesHistoryList, { StaffNotesHeader } from '../../components/common/StaffNotesHistoryList';
 
 function FileThumbnailPreview({ file, onRemove }) {
   const [preview, setPreview] = useState('');
@@ -70,6 +71,8 @@ export default function MaintenanceStaffPortalPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [completeError, setCompleteError] = useState('');
+  const [portalStaffNoteDraft, setPortalStaffNoteDraft] = useState('');
+  const [savingPortalNote, setSavingPortalNote] = useState(false);
   const [activeJobId, setActiveJobId] = useState(null);
   const [inspectJob, setInspectJob] = useState(null);
   const [completeJobTarget, setCompleteJobTarget] = useState(null);
@@ -179,6 +182,34 @@ export default function MaintenanceStaffPortalPage() {
     }
   }, [deepLinkedJobId, jobs, loading, openCompleteModal]);
 
+
+  const handleAppendPortalStaffNote = async () => {
+    if (!completeJobTarget || !portalStaffNoteDraft.trim() || savingPortalNote) return;
+    setSavingPortalNote(true);
+    try {
+      const res = await jobService.updateJobStatus(completeJobTarget.id, {
+        appendStaffNote: portalStaffNoteDraft.trim(),
+      });
+      const updated = res?.data;
+      if (updated?.staffNotesHistory) {
+        setCompleteJobTarget((prev) => prev ? {
+          ...prev,
+          staffNotesHistory: updated.staffNotesHistory,
+          staffNotes: updated.staffNotes ?? prev.staffNotes,
+        } : prev);
+        setJobs((prev) => prev.map((j) => (j.id === completeJobTarget.id ? {
+          ...j,
+          staffNotesHistory: updated.staffNotesHistory,
+          staffNotes: updated.staffNotes ?? j.staffNotes,
+        } : j)));
+      }
+      setPortalStaffNoteDraft('');
+    } catch (err) {
+      alert(`Failed to add staff note: ${err?.response?.data?.message || err?.message || 'Please try again'}`);
+    } finally {
+      setSavingPortalNote(false);
+    }
+  };
 
   const handleToggleTaskCheckbox = async (job, taskId) => {
     if (!job || !Array.isArray(job.jobTasks)) return;
@@ -733,13 +764,25 @@ export default function MaintenanceStaffPortalPage() {
                     )}
 
                     {/* Scheduled Slot */}
-                    <div className="flex items-center gap-2 text-xs font-bold text-slate-700 px-1">
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-700 px-1 flex-wrap">
                       <Calendar size={13} className="text-slate-400" />
                       <span>{job.scheduledDate || 'Not Booked Yet'}</span>
                       <span className="text-slate-400">·</span>
                       <Clock size={13} className="text-slate-400" />
                       <span className="font-semibold text-slate-600">{job.scheduledTimeSlot || `${job.durationHours || 1.5}h`}</span>
                     </div>
+
+                    {/* Parts Ordering Status Badge (Mobile) */}
+                    {job.partOrderStatus && (
+                      <div className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border inline-flex items-center gap-1.5 w-max ${
+                        job.partOrderStatus === 'Item Ordered'
+                          ? 'bg-amber-50 text-amber-900 border-amber-300'
+                          : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                      }`}>
+                        <span>{job.partOrderStatus === 'Item Ordered' ? '📦 Item Ordered' : '✅ Item Delivered'}</span>
+                        {job.partOrderItem && <span className="font-semibold opacity-90">— {job.partOrderItem}</span>}
+                      </div>
+                    )}
 
                     {/* Rescheduled Notice Banner (Mobile) */}
                     {job.cancellationReason && (
@@ -877,6 +920,19 @@ export default function MaintenanceStaffPortalPage() {
                           {job.priority === 'URGENT' && <span className="px-2.5 py-1 rounded-full bg-red-100 text-red-700 font-bold border border-red-200 text-[10px] block w-max">🚨 URGENT</span>}
                           {job.priority === 'HIGH' && <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-700 font-bold border border-amber-200 text-[10px] block w-max">🔥 HIGH</span>}
                           {job.isTeamJob && <span className="px-2.5 py-1 rounded-full bg-purple-100 text-purple-700 font-bold border border-purple-200 text-[10px] block w-max mt-1">👥 TEAM JOB</span>}
+                          {job.partOrderStatus && (
+                            <span
+                              className={`px-2.5 py-1 rounded-full font-extrabold border text-[10px] block w-max mt-1 ${
+                                job.partOrderStatus === 'Item Ordered'
+                                  ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                              }`}
+                              title={job.partOrderItem || job.partOrderStatus}
+                            >
+                              {job.partOrderStatus === 'Item Ordered' ? '📦 Item Ordered' : '✅ Item Delivered'}
+                              {job.partOrderItem ? ` (${job.partOrderItem})` : ''}
+                            </span>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 text-right">
                           <div className="flex items-center justify-end gap-2">
@@ -963,9 +1019,21 @@ export default function MaintenanceStaffPortalPage() {
             {/* Header */}
             <div className="flex items-start justify-between border-b border-slate-100 p-5 shrink-0">
               <div>
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-900 bg-blue-100 px-2.5 py-0.5 rounded-full border border-blue-200">
-                  {completeJobTarget.section}
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-900 bg-blue-100 px-2.5 py-0.5 rounded-full border border-blue-200">
+                    {completeJobTarget.section}
+                  </span>
+                  {completeJobTarget.partOrderStatus && (
+                    <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
+                      completeJobTarget.partOrderStatus === 'Item Ordered'
+                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                        : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    }`}>
+                      {completeJobTarget.partOrderStatus === 'Item Ordered' ? '📦 Item Ordered' : '✅ Item Delivered'}
+                      {completeJobTarget.partOrderItem ? ` — ${completeJobTarget.partOrderItem}` : ''}
+                    </span>
+                  )}
+                </div>
                 <h3 className="text-xl font-black text-[#00204a] mt-1">{completeJobTarget.title}</h3>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">
                   Job #{completeJobTarget.id} • Scheduled: {completeJobTarget.scheduledDate || 'Pending'} ({completeJobTarget.scheduledTimeSlot || `${completeJobTarget.durationHours || 1.5}h duration`})
@@ -983,6 +1051,29 @@ export default function MaintenanceStaffPortalPage() {
 
             <form onSubmit={handleCompleteJob} className="flex flex-col flex-1 overflow-hidden">
               <div className="p-5 overflow-y-auto space-y-5 flex-1">
+                {/* Staff Notes History (Append-Only with Author & Timestamp) */}
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                  <StaffNotesHeader count={Array.isArray(completeJobTarget.staffNotesHistory) ? completeJobTarget.staffNotesHistory.length : (completeJobTarget.staffNotes ? 1 : 0)} />
+                  <StaffNotesHistoryList notes={completeJobTarget.staffNotesHistory} fallbackText={completeJobTarget.staffNotes} />
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={portalStaffNoteDraft}
+                      onChange={(e) => setPortalStaffNoteDraft(e.target.value)}
+                      placeholder="Add a staff note (saved with your name & time)..."
+                      className="flex-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#00204a]"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingPortalNote || !portalStaffNoteDraft.trim()}
+                      onClick={handleAppendPortalStaffNote}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-[#00204a] hover:bg-[#001738] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+                    >
+                      {savingPortalNote ? 'Saving...' : '+ Add Note'}
+                    </button>
+                  </div>
+                </div>
+
                 {/* Reschedule Notice (if previously rescheduled) */}
                 {completeJobTarget.cancellationReason && (
                   <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl space-y-1 text-amber-950 shadow-2xs">

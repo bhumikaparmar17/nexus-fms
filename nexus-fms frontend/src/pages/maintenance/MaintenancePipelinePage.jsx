@@ -23,6 +23,7 @@ import { staggerContainer, staggerItem } from '../../utils/motionVariants';
 import Toast from '../../components/common/Toast';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import PrintableInvoice from '../../components/maintenance/PrintableInvoice';
+import StaffNotesHistoryList, { StaffNotesHeader } from '../../components/common/StaffNotesHistoryList';
 import JobHistoryTimeline from '../../components/maintenance/JobHistoryTimeline';
 import { resolveMediaUrl } from '../../utils/mediaResolver';
 import {
@@ -287,7 +288,7 @@ export default function MaintenancePipelinePage() {
 
   useEffect(() => {
     if (selectedJob) {
-      setStaffNotesDraft(selectedJob.staffNotes || '');
+      setStaffNotesDraft('');
       setPartStatusDraft(selectedJob.partOrderStatus || '');
       setPartItemDraft(selectedJob.partOrderItem || '');
     }
@@ -298,14 +299,24 @@ export default function MaintenancePipelinePage() {
     setSavingJobExtras(true);
     try {
       const payload = {
-        staffNotes: staffNotesDraft,
         partOrderStatus: partStatusDraft || null,
         partOrderItem: partItemDraft.trim() || null,
       };
-      await jobService.updateJobStatus(selectedJob.id, payload);
-      setSelectedJob(prev => prev ? { ...prev, ...payload } : prev);
-      setJobs(prev => prev.map(j => (j.id === selectedJob.id ? { ...j, ...payload } : j)));
-      showToast('✓ Staff notes & parts status updated.', 'success');
+      if (staffNotesDraft.trim()) {
+        payload.appendStaffNote = staffNotesDraft.trim();
+      }
+      const res = await jobService.updateJobStatus(selectedJob.id, payload);
+      const updatedJob = res?.data;
+      const mergedUpdate = {
+        partOrderStatus: payload.partOrderStatus,
+        partOrderItem: payload.partOrderItem,
+        ...(updatedJob?.staffNotesHistory ? { staffNotesHistory: updatedJob.staffNotesHistory } : {}),
+        ...(updatedJob?.staffNotes !== undefined ? { staffNotes: updatedJob.staffNotes } : {}),
+      };
+      setSelectedJob(prev => prev ? { ...prev, ...mergedUpdate } : prev);
+      setJobs(prev => prev.map(j => (j.id === selectedJob.id ? { ...j, ...mergedUpdate } : j)));
+      setStaffNotesDraft('');
+      showToast('✓ Staff note & parts status saved.', 'success');
     } catch (err) {
       showToast(`⚠️ Update failed: ${err.response?.data?.message || err.message}`, 'error');
     } finally {
@@ -2622,13 +2633,14 @@ export default function MaintenancePipelinePage() {
                       />
                     </div>
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Internal Staff Notes</label>
+                  <div className="space-y-2">
+                    <StaffNotesHeader count={Array.isArray(selectedJob.staffNotesHistory) ? selectedJob.staffNotesHistory.length : (selectedJob.staffNotes ? 1 : 0)} />
+                    <StaffNotesHistoryList notes={selectedJob.staffNotesHistory} fallbackText={selectedJob.staffNotes} />
                     <textarea
                       rows={2}
                       value={staffNotesDraft}
                       onChange={(e) => setStaffNotesDraft(e.target.value)}
-                      placeholder="Add internal staff notes about this job..."
+                      placeholder="Write a new staff note (appended with your name & timestamp)..."
                       className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#00204a]"
                     />
                   </div>

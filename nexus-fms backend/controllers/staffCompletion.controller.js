@@ -9,6 +9,8 @@ const {
   tasksToDescription,
   normalizeContactPhones,
   parseJsonArray,
+  parseStaffNotesHistory,
+  staffNotesHistoryToPlainText,
 } = require('../utils/workOrderExtras');
 
 
@@ -230,6 +232,11 @@ const formatJobRow = (r, mediaList = [], staffMap = {}, currentStaffId = null, c
     appointmentHistory: Array.isArray(extras.appointmentHistory) ? extras.appointmentHistory : undefined,
     secureToken: r.secure_token,
     createdAt: r.created_at ? String(r.created_at).substring(0, 10) : null,
+    // Parts Ordering & Staff Notes (visible to assigned technicians on My Tasks)
+    partOrderStatus: r.part_order_status || null,
+    partOrderItem: r.part_order_item || '',
+    staffNotesHistory: parseStaffNotesHistory(r.staff_notes),
+    staffNotes: staffNotesHistoryToPlainText(parseStaffNotesHistory(r.staff_notes)),
     residentPhotos: mediaList.map(m => ({
       id: m.id,
       fileName: m.file_name,
